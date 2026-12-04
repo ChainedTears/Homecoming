@@ -87,3 +87,21 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
   Series X profile by default. Testing the Series S profile next.
 - Patched wineserver, first run: 26.3 vs 25.1 fps, frames over 50 ms 335 vs
   491 (one run each; repeats queued).
+
+### 00:00: the Series S profile
+
+| Run (3 min, same cutscene) | avg fps | 1% low | p50 ms | p95 ms | p99 ms | frames > 50 ms |
+|---|---|---|---|---|---|---|
+| Series X (default), run 1 | 25.1 | 10.7 | 38.4 | 64.0 | 93.2 | 491 |
+| Series S, run 1 | 35.5 | 15.8 | 27.5 | 38.6 | 63.3 | 135 |
+| Series S, run 2 | 35.4 | 16.2 | 27.7 | 39.1 | 61.6 | 156 |
+
+- `CONSOLE=series-s` is **+41 % on average and halves the frame-time tail**.
+  The two Series S runs agree within 0.3 %: the benchmark is repeatable.
+- The cost: the Series S profile outputs 1920x1080 (rendering 1280x720 and
+  upscaling), against Series X's 2560x1440 (rendering 1706x960). Next: Series
+  X at a lower render scale (1280x720 rendered, 1440p output) to see how much
+  of the gain is resolution and how much the profile's other settings.
+- Bookkeeping: a first run that learns pipelines asks run.sh to restart the
+  game; after a benchmark that restarted it in normal play and blocked the
+  queue (fixed in `819242c`).
