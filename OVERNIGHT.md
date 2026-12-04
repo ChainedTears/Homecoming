@@ -609,3 +609,18 @@ measured 29.0 fps (28.1, 29.0 so far).
   frame, 13 of them met by work still in flight; each now makes one queue
   wait for all of the other's earlier work. Next: wait only for the
   submission that writes the value.
+
+### 09:50: precise async waits, read-only depth for tested depth
+
+- Async compute with waits only for the flight that writes the awaited value
+  (0ce797d): 28.9 fps vs 28.6 reference; one run before it ended in a GPU
+  reset (device removed, 2 min in), the next ran clean. Card waits between
+  the queues stay at ~13.5 a frame: only ~1 value wait a frame was met on the
+  same queue. The title's graphics and compute depend on each other too often
+  for the second queue to gain: parked.
+- `VICTORY_TESTED_DEPTH_READ=1` (draws whose pipeline writes neither depth
+  nor stencil keep a writable depth view in the depth read state): host
+  barrier calls **1,397 -> 648 a frame**, transitions 1,368 -> 619, and
+  28.7 fps vs 28.6. Halving the barriers is worth nothing measurable: the
+  frame's GPU time is in the shaders themselves, not in drains between them.
+  The barrier-grouping idea is dropped with it.
