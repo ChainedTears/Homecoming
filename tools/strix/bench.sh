@@ -13,6 +13,8 @@ shift
 mode=rt
 if [[ ${1:-} =~ ^(rt|nort)$ ]]; then mode=$1; shift; fi
 out=$root/local/strix/runs/$label
+# local/strix/pause: wait (a build that would skew the figures is running).
+while [ -e "$root/local/strix/pause" ]; do sleep 5; done
 rm -rf "$out"
 mkdir -p "$out"
 
@@ -25,7 +27,7 @@ export PULSE_SINK=victory_mute
 # Nothing of an earlier run may still be there: run.sh refuses to start
 # while a game scope is active.
 cleanup() {
-  pkill -f '[v]ictory.exe' 2>/dev/null
+  pkill -x victory.exe 2>/dev/null
   for u in $(systemctl --user list-units --type=scope --no-legend --plain 'um-*' 2>/dev/null | awk '{print $1}'); do
     timeout 10 systemctl --user stop "$u" 2>/dev/null || systemctl --user kill --signal=SIGKILL "$u" 2>/dev/null
   done

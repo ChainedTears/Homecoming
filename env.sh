@@ -6,7 +6,8 @@ export WINEPREFIX=${VICTORY_PREFIX:-$state/prefix}
 export WINEDEBUG=${WINEDEBUG:--all}
 export WINEFSYNC=${WINEFSYNC:-1}
 export GLIBC_TUNABLES=${GLIBC_TUNABLES:-glibc.pthread.rseq=0}
-export VK_DRIVER_FILES=$root/deps/mesa-inst/share/vulkan/icd.d/radeon_icd.x86_64.json
+# VICTORY_MESA: another build of the driver (a folder like deps/mesa-inst).
+export VK_DRIVER_FILES=${VICTORY_MESA:-$root/deps/mesa-inst}/share/vulkan/icd.d/radeon_icd.x86_64.json
 export MESA_SHADER_CACHE_DIR=$state/mesa-cache
 export VKD3D_SHADER_CACHE_PATH=$state/vkd3d-cache
 
