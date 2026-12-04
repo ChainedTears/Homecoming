@@ -19,7 +19,7 @@ every run; gameplay = 3 minutes of the boat section that follows):
 | **`strix-1440` preset** | **35.0** (2 runs) | 15.1 | 185 | 2560x1440 |
 | `strix` preset, gameplay (boat) | 37.7 | 20.6 | 51 | 1920x1080 |
 
-- **About +50 % over what you played**, with ray tracing still on. Choose
+- **+47 % over what you played** (37.9 vs 25.75 fps), with ray tracing still on. Choose
   `strix` or `strix-1440` in the F1 menu (first start prepares pipelines for
   about five minutes, once).
 - **Why it stuttered when you played:** about 33,600 pipelines were met for
