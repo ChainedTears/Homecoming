@@ -160,3 +160,12 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
   limited by shader execution. That puts the weight on how efficient the
   translated shaders are (wave size, the translator's clean-up passes, guest
   loads), all queued.
+
+### 00:55: gameplay benchmark
+
+- Timing from 310 s after the world (past the cutscenes), 3 minutes of boat
+  gameplay, Series S: **35.2 fps, 1% low 19.8, p95 30.2 ms, p99 50.4 ms**,
+  68 frames over 50 ms. Steadier than the cutscene benchmark. No GPU reset
+  this time (the earlier one has not repeated).
+- The scripted camera turn (`VICTORY_BENCH_PAN`) did not visibly turn the
+  camera in this segment; to look at.
