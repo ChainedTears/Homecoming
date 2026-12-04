@@ -105,3 +105,21 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
 - Bookkeeping: a first run that learns pipelines asks run.sh to restart the
   game; after a benchmark that restarted it in normal play and blocked the
   queue (fixed in `819242c`).
+
+### 00:10 – 00:30: memory type on the APU, and render scale
+
+- **Render scale:** Series X with `VICTORY_RENDER_SCALE=0.5` (1280x720
+  rendered, upscaled to the full 2560x1440 output) runs at **32.9 fps**, within
+  7 % of the Series S profile (35.4, 1080p output). Most of Series S's gain is
+  the lower render size; Series X at half scale keeps the 1440p output and
+  the Series X detail.
+- **Memory type (APU):** on an integrated Radeon xmem keeps every title page
+  in host-cached RAM, so each GPU access snoops the CPU caches; RADV also
+  offers an uncached (USWC) device-local type of 63 GB here. Tried:
+  - `VICTORY_APU_WC=1` (write-combined title memory in that type): 35.4 / 35.5
+    fps vs 35.4. Only 144 MB moved: almost all title memory (7.9 GB) is in
+    xmem's page pools, which the driver patch allocates as cached GTT.
+  - The same with the driver patch creating an APU's "card" pages as USWC GTT
+    (`deps/mesa-inst-apu`, `VICTORY_MESA=`): 35.6 vs 35.4. Same 144 MB.
+  - Next: `VICTORY_APU_WC=2`, every pool uncached, to settle whether snooping
+    costs the GPU anything at all.
