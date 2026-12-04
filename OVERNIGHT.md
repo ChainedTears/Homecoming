@@ -690,3 +690,23 @@ measured 29.0 fps (28.1, 29.0 so far).
   descriptors can be made closer to their use or the console's dwords dropped
   once the host one exists, is the next translator question; it is the most
   concrete lead left for full-quality frame rate.
+
+### 14:30: where the scalar spills come from
+
+- Not the driver's loop-invariant hoisting either: with `nir_opt_licm` off
+  (a local switch, since reverted) the compute programs over 50k
+  instructions spill as much (~4,300 SGPRs each, ~308 wanted before
+  scheduling) and the frame rate is the same (29.1 vs 28.8 reference).
+- In the costliest program (ACO dump, `RADV_DEBUG=cs,asm`), 12,771 of ~80k
+  instructions are spill traffic (`v_writelane`/`v_readlane`). What the
+  spilled values were made by: scalar loads of title data
+  (`s_buffer_load_dword`, 774), host descriptors (`s_load_dwordx8`/`x4`,
+  ~530 registers), and the records' arithmetic (`s_mul`/`s_xor`/`s_and`,
+  the key hash of typed buffers among it, ~840); the rest are re-spills.
+- So the values are held because the code uses them far from where they are
+  made: NIR's CSE joins every identical descriptor or record load into one,
+  and ACO does not rematerialize loads, so it spills. Ways out, none quick:
+  ACO rematerializing scalar loads from read-only memory (descriptors,
+  records) instead of spilling them; or the translator emitting the record
+  lookups so that fewer of their results outlive their block. Upper bound
+  for the costliest programs: ~16 % of their instructions.
