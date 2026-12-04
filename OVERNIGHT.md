@@ -667,3 +667,26 @@ measured 29.0 fps (28.1, 29.0 so far).
   28.0 / 28.7 / 28.6 / 29.0 / 28.8, about +1 % and within run-to-run noise;
   the same picture; one GPU reset in six runs (the base rate). The driver's
   compiler already folds most of what the pass removes. Left opt in.
+
+### 13:20: what the driver makes of the translated shaders (RADV_DEBUG=shaderstats)
+
+- One run with the driver's shader cache and vkd3d's off and
+  `RADV_DEBUG=shaderstats` prints ACO's statistics for every pipeline
+  (`tools/strix/shaderstats.py <run.log>` sums them up; the threads' output
+  interleaves, so a few blocks parse wrong, the medians stand).
+- **Scalar registers run out.** 921 of 2,512 compute shaders, 874 of 2,113
+  pixel shaders and 221 of 1,722 mesh shaders use all 108 SGPRs and spill
+  more into VGPR lanes. The costliest compute programs (~80k instructions,
+  36k VALU, **24k SALU**) want ~318 SGPRs before scheduling and spill ~6,000
+  times. Almost nothing spills to scratch; occupancy is 16 to 32 waves for
+  most, 8 for the largest.
+- The console program fit in 106 SGPRs, so the translation roughly triples
+  the scalar demand. In the costliest program (vkd3d hash fa3977a04f9da3ce)
+  the SPIR-V reads the descriptor heap at 183 different indices and the heap
+  size 137 times (index clamps): host descriptors (4 or 8 dwords each) live
+  beside the console's own descriptor dwords and the records' lookups.
+- Not the REUSE pass (`VICTORY_SHADER_OPT=59`: the same ~6,000 spills, ~315
+  SGPRs wanted). Where the scalar values come from, and whether host
+  descriptors can be made closer to their use or the console's dwords dropped
+  once the host one exists, is the next translator question; it is the most
+  concrete lead left for full-quality frame rate.
