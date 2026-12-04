@@ -597,3 +597,15 @@ measured 29.0 fps (28.1, 29.0 so far).
   against 28.1 / 29.0 / 29.2 on one queue: no gain yet. The final frame and
   the screenshots every 20 s match a one-queue run: no corruption.
 - Measuring the refined waits now, against reference runs interleaved.
+
+### 09:35: first upstream pull request
+
+- The carve-out fix, alone, on a branch from upstream main:
+  [lobomfz/VIctory-xmem#483](https://github.com/lobomfz/VIctory-xmem/pull/483)
+  (`fix/apu-carveout-gtt`). For it the rule now covers carve-outs under 1 GB
+  only, leaving a Steam Deck's 1 GB as it was (same behaviour here).
+- Async compute, measured with the refined waits: 28.7 fps, the same as one
+  queue (28.7). The title syncs its queues with ~26 memory-value waits a
+  frame, 13 of them met by work still in flight; each now makes one queue
+  wait for all of the other's earlier work. Next: wait only for the
+  submission that writes the value.
