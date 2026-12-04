@@ -184,3 +184,18 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
   cache, as with a new wave size) four `victory-pipeline` workers at 99 %.
 - Re-translating with an option is cheap: all 99,299 pipelines were made
   again in 64 s at start.
+
+### 01:30: ray tracing's share, clustering confirmed, two more GPU hangs
+
+| Change (Series S, cutscene) | avg fps | 1% low | frames > 50 ms |
+|---|---|---|---|
+| Series S, ray tracing on (reference, 2 runs) | 35.4 / 35.5 | 16.2 / 15.8 | 156 / 135 |
+| `VICTORY_CLUSTER_GUEST_LOADS=1`, run 2 | 36.1 | 16.0 | 132 |
+| ray tracing off (`nort`) | **43.3** | 19.4 | 92 |
+| `VICTORY_SHADER_OPT=191` | - | - | **GPU hang** |
+
+- Clustered guest loads: 35.7 and 36.1, about +1.3 % over Series S, no
+  change to the picture. A third run queued.
+- Ray tracing costs about 18 % of the frame (35.4 → 43.3 fps when off).
+- Three GPU resets so far: the uniform-loads and extra-pass translations, and
+  once in gameplay at default settings. Watching whether they recur.
