@@ -503,7 +503,13 @@ fn symbol<T: Copy>(library: *mut c_void, name: &std::ffi::CStr) -> Option<T> {
 /// goes to the device-local, host-visible memory type instead of host-cached
 /// RAM (see `load`).
 fn apu_write_combined() -> bool {
-    std::env::var("VICTORY_APU_WC").is_ok_and(|v| v.trim() == "1")
+    std::env::var("VICTORY_APU_WC").is_ok_and(|v| matches!(v.trim(), "1" | "2"))
+}
+
+/// `VICTORY_APU_WC=2`: every title pool as if write-combined (an experiment:
+/// whether the GPU's snooping of host-cached memory costs anything).
+fn apu_all_write_combined() -> bool {
+    std::env::var("VICTORY_APU_WC").is_ok_and(|v| v.trim() == "2")
 }
 
 fn card_memory(memory: &MemoryProperties) -> Option<(u32, u64)> {
@@ -1166,6 +1172,7 @@ pub fn require() {
 
 pub fn pool(bytes: u64, combined: bool, paged: bool) -> Option<(u32, usize)> {
     let um = get()?;
+    let combined = combined || apu_all_write_combined();
     let paged = paged && um.paging();
     let (memory, window, vram) = if paged {
         let (window, card) = um.paged_memory(bytes, combined)?;
