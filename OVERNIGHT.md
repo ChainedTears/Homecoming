@@ -141,3 +141,15 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
 - Queued: wave32 for compute and pixel shaders (`RADV_PERFTEST`), a larger
   driver shader cache (it sits at its 1 GB default limit), and the cost of
   each quality setting at Series X / render scale 0.5.
+
+### 00:45: what the save plays, and a GPU reset
+
+- A 10-minute look (screenshots every 20 s): the save plays about five
+  minutes of story cutscenes (police station, counselling, the boat trip),
+  then gameplay starts: driving the boat ("Follow the plane"). The 3-minute
+  A/B benchmark covers the first cutscenes.
+- About a minute into that gameplay the GPU was reset ("device removed",
+  0x887A0005; the kernel called this context innocent, so another context
+  hung). Kernel logs need root here. Next: a gameplay benchmark that starts
+  timing 310 s after the world appears, to see whether it repeats.
+- `VICTORY_BENCH_WALK=<y>` added (left stick held), for gameplay runs.
