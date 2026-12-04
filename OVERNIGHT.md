@@ -199,3 +199,18 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
 - Ray tracing costs about 18 % of the frame (35.4 → 43.3 fps when off).
 - Three GPU resets so far: the uniform-loads and extra-pass translations, and
   once in gameplay at default settings. Watching whether they recur.
+
+### 01:50: confirmed so far, and presets
+
+- **Clustered guest loads** (`VICTORY_CLUSTER_GUEST_LOADS=1`): 35.7, 36.1,
+  36.2 fps against 35.4-35.6 for six Series S reference runs: **+1.4 %**,
+  fewer frames over 50 ms (124-133 vs 126-156), no change to the picture.
+- `VICTORY_BVH_LOOKAHEAD=1`: 35.5, no change. Series X at render scale 0.6:
+  29.8 fps (0.5: 32.9).
+- New presets (`presets/strix.conf`, `presets/strix-1440.conf`, listed in the
+  F1 menu): **strix** = Series S profile + clustered loads; **strix-1440** =
+  Series X at render scale 0.5 + clustered loads, for a 1440p output. Ray
+  tracing on in both. Validation runs queued.
+- `./setup.sh proton-wineserver` builds Proton's wineserver with memory views
+  found by address for the installed Proton Experimental; env.sh uses it while
+  its version matches. Repeats against stock Proton running now.
