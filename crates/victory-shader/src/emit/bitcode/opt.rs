@@ -267,6 +267,20 @@ impl Module {
         }
     }
 
+    /// A derivative (`dx.op.unary` 83 to 86): its result in one lane depends
+    /// on its operand in the other lanes of the quad, those where the guard
+    /// fails among them.
+    fn reads_neighbours(&self, i: u32) -> bool {
+        let Op::Call(f, args) = &self.insts[i as usize].op else {
+            return false;
+        };
+        self.funcs[*f as usize].name.starts_with("dx.op.unary")
+            && args
+                .first()
+                .and_then(|&a| self.int_k(a))
+                .is_some_and(|(_, k)| (83..=86).contains(&k))
+    }
+
     /// [`GUARDS`]. Returns whether an operand changed.
     fn guards(&mut self) -> bool {
         let effects = self.effects();
@@ -315,7 +329,11 @@ impl Module {
             let body = self.blocks[b].body.clone();
             for &i in body.iter().rev() {
                 let iu = i as usize;
-                if pinned[iu] || users[iu].is_empty() || self.class(&effects, i) != Effect::Pure {
+                if pinned[iu]
+                    || users[iu].is_empty()
+                    || self.class(&effects, i) != Effect::Pure
+                    || self.reads_neighbours(i)
+                {
                     continue;
                 }
                 let mut guard: Option<V> = None;
