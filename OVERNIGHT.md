@@ -47,3 +47,24 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
 5. Repeat: re-profile, take the next biggest cost.
 
 ## Log
+
+### 23:00 – 23:40: a benchmark that runs by itself
+
+- The benchmark mode xmem already had (`VICTORY_BENCH`) now keeps this PC's
+  settings, waits until the world is on screen, records every frame time and
+  stutter figures, saves periodic looks, and closes without restarting
+  (commits `70b2f97`, `8e29341`). `tools/strix/queue.sh` runs a queue of them.
+- Booting the save plays the same story cutscene every time, so a run sees the
+  same frames each time: a repeatable A/B benchmark. The saves are restored
+  from a backup before every run, so a run never moves the story on.
+- **Why playing by hand stuttered so much:** the game knew 60,683 pipelines
+  after the first run; after the hand-played session it knew 94,299. Every one
+  of those ~33,600 new pipelines was compiled *during play*, which shows as a
+  stutter. They are now all prepared ahead of time, so the same places should
+  stutter far less the second time.
+- First runs (cutscene, Series X profile, ray tracing on, 1706x960 to
+  2560x1440): about **28 fps**, 1% low about 11 fps. The CPU waits about 22-27
+  ms a frame for the GPU, out of 35-40 ms: **the GPU is the main limit**.
+- Built a wineserver for this exact Proton (`experimental-wine-11.0-20261123b`)
+  with the view-tree patch from SlaktarnVI (memory views found by address);
+  under test now.
