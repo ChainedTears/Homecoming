@@ -1477,7 +1477,8 @@ pub(crate) fn card_over_budget_lately() -> bool {
     over
 }
 
-fn allocator_refresh(slot: &mut Aged, count: &std::sync::atomic::AtomicU64) -> bool {
+/// (For a compute list's allocator if `compute`.)
+fn allocator_refresh_of(slot: &mut Aged, count: &std::sync::atomic::AtomicU64, compute: bool) -> bool {
     let now = now_ms();
     let age = now.saturating_sub(slot.1);
     if age < ALLOCATOR_TRIM * 1000 {
@@ -1494,10 +1495,8 @@ fn allocator_refresh(slot: &mut Aged, count: &std::sync::atomic::AtomicU64) -> b
     let Some(host) = host() else {
         return false;
     };
-    let made: windows::core::Result<ID3D12CommandAllocator> = unsafe {
-        host.device
-            .CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)
-    };
+    let kind = if compute { D3D12_COMMAND_LIST_TYPE_COMPUTE } else { D3D12_COMMAND_LIST_TYPE_DIRECT };
+    let made: windows::core::Result<ID3D12CommandAllocator> = unsafe { host.device.CreateCommandAllocator(kind) };
     match made {
         Ok(fresh) => {
             let old = std::mem::replace(slot, (fresh, now));
@@ -1641,7 +1640,7 @@ fn take_prelude(host: &Host, compute: bool) -> Option<Pooled> {
             .map(|at| pool.remove(at))
     };
     if let Some(mut pooled) = taken {
-        if !allocator_refresh(&mut pooled.allocator, &ALLOCATOR_TRIMS[1])
+        if !allocator_refresh_of(&mut pooled.allocator, &ALLOCATOR_TRIMS[1], pooled.compute)
             && let Err(e) = unsafe { pooled.allocator.0.Reset() }
         {
             fail(format_args!(
@@ -5350,7 +5349,7 @@ impl HostList {
             }
         }
         let mut allocator = self.allocator.lock().unwrap_or_else(|e| e.into_inner());
-        let fresh = allocator_refresh(&mut allocator, &ALLOCATOR_TRIMS[0]);
+        let fresh = allocator_refresh_of(&mut allocator, &ALLOCATOR_TRIMS[0], self.compute);
         // SAFETY: the list is not executing.
         let reset = unsafe {
             (if fresh { Ok(()) } else { allocator.0.Reset() })
