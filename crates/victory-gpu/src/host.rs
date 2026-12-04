@@ -8395,7 +8395,9 @@ impl Host {
             let read_now = false;
             // A benchmark's last frame is read back too.
             let last = crate::bench::due();
-            let read_now = read_now || last;
+            // A periodic look during a benchmark (`VICTORY_BENCH_SHOTS`).
+            let snap = !last && crate::bench::snap_due();
+            let read_now = read_now || last || snap;
             let slot = if !read_now {
                 let finished = FINISHED.load(Ordering::Acquire);
                 p.ahead
@@ -8680,7 +8682,7 @@ impl Host {
             if let Some(u) = &ui {
                 u.finish(copy);
             }
-            let shot = if last {
+            let shot = if last || snap {
                 list.ResourceBarrier(&[transition(
                     &back,
                     D3D12_RESOURCE_STATE_COPY_DEST,
@@ -8748,6 +8750,9 @@ impl Host {
             }
             if last {
                 crate::bench::finish(shot);
+            }
+            if snap {
+                crate::bench::save_snap(shot);
             }
             #[cfg(feature = "diagnostics")]
             crate::replay::record::present(texture, state);

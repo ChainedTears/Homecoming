@@ -25,6 +25,7 @@ struct Run {
     window: u32,
     above: u32,
     first: Option<Instant>,
+    snapped: Option<Instant>,
 }
 
 static RUN: Mutex<Option<Run>> = Mutex::new(None);
@@ -178,6 +179,53 @@ pub(crate) fn read_back(
         };
         list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
         Some((buffer, footprint))
+    }
+}
+
+/// Whether this frame is one of the periodic looks of a benchmark run:
+/// `VICTORY_BENCH_SHOTS=<seconds>` saves a frame that often, as
+/// `shot-<seconds since the first frame>.png` in the results folder (to see
+/// where an unattended run went).
+pub(crate) fn snap_due() -> bool {
+    if !bench::running() {
+        return false;
+    }
+    static EVERY: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    let Some(every) = *EVERY.get_or_init(|| {
+        std::env::var("VICTORY_BENCH_SHOTS")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .filter(|s: &f64| *s >= 1.0)
+    }) else {
+        return false;
+    };
+    let now = Instant::now();
+    with(|r| {
+        if r.first.is_none() {
+            return false;
+        }
+        if r.snapped
+            .is_none_or(|t| now.duration_since(t).as_secs_f64() >= every)
+        {
+            r.snapped = Some(now);
+            true
+        } else {
+            false
+        }
+    })
+}
+
+/// Saves a periodic look (read back like the last frame).
+pub(crate) fn save_snap(shot: Option<ReadBack>) {
+    let Some((buffer, footprint)) = shot else {
+        return;
+    };
+    let folder = PathBuf::from(std::env::var_os("VICTORY_BENCH_DIR").unwrap_or_default());
+    let secs = with(|r| r.first.map_or(0, |f| f.elapsed().as_secs()));
+    let world = if bench::since_world().is_some() { "w" } else { "m" };
+    let path = folder.join(format!("shot-{secs:04}{world}.png"));
+    if let Err(e) = save(&buffer, &footprint, &path) {
+        tracing::warn!(error = %e, "benchmark: no look saved");
     }
 }
 

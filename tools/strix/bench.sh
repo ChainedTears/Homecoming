@@ -23,17 +23,31 @@ fi
 export PULSE_SINK=victory_mute
 
 pkill -f '[v]ictory.exe' 2>/dev/null && sleep 3
+# Settings also go into the environment: some (PATCHED_WINESERVER, RADV_*,
+# VKD3D_*) are read before run.sh looks at its arguments.
+for kv in "$@"; do case "$kv" in *=*) export "$kv";; esac; done
+
+# The same start every time (and the user's save kept as it was): the saves
+# are put back from local/strix/save-backup/baseline.tar.gz before each run.
+base=$root/local/strix/save-backup/baseline.tar.gz
+if [ -f "$base" ]; then
+  data=$root/local/data/7952987A
+  rm -rf "$data/saves" && mkdir -p "$data" && tar xzf "$base" -C "$data"
+fi
+# CPUS=<list>: the whole game on those processors (taskset).
+pin=()
+if [ -n "${CPUS:-}" ]; then pin=(taskset -c "$CPUS"); fi
 
 start=$(date +%s)
-BENCH_OUT=$out timeout -k 20s $(( ${BENCH_MIN:-3} * 60 + 900 ))s \
+BENCH_OUT=$out "${pin[@]}" timeout -k 20s $(( ${BENCH_MIN:-3} * 60 + 900 ))s \
   "$root/run.sh" play VICTORY_BENCH=$mode VICTORY_BENCH_OWN=1 VICTORY_BENCH_ONCE=1 \
   VICTORY_BENCH_WORLD=1 VICTORY_BENCH_MINUTES=${BENCH_MIN:-3} \
-  VICTORY_BENCH_SETTLE=${BENCH_SETTLE:-15} VICTORY_BENCH_PAN=${BENCH_PAN:-0.25} \
+  VICTORY_BENCH_SETTLE=${BENCH_SETTLE:-15} VICTORY_BENCH_PAN=${BENCH_PAN:-0} \
   VICTORY_BENCH_PAN_FLIP=${BENCH_FLIP:-20} VICTORY_SKIP_BINK=1 "$@" > "$out/run.log" 2>&1
 code=$?
 pkill -f '[v]ictory.exe' 2>/dev/null
 elapsed=$(( $(date +%s) - start ))
-cp "$root/local/run/last.log" "$out/game.log" 2>/dev/null
+ln -sf run.log "$out/game.log"
 
 declare -A s
 if [ -f "$out/bench_stats.txt" ]; then
@@ -45,4 +59,7 @@ tsv=$root/local/strix/results.tsv
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "$label" "$mode" \
   "$(g average)" "$(g low_1pct)" "$(g p50_ms)" "$(g p95_ms)" "$(g p99_ms)" "$(g max_ms)" \
   "$(g over_50ms)" "$(g over_100ms)" "$(g over_2x_median)" "$(g world)" "$elapsed" "$code" "$*" >> "$tsv"
+python3 -I "$root/tools/strix/stats.py" "$out/game.log" > "$out/where.txt" 2>/dev/null
+printf '%s\t%s\t%s\n' "$label" "$mode" "$(cat "$out/where.txt" 2>/dev/null)" >> "$root/local/strix/where.tsv"
+echo "  where: $(cat "$out/where.txt" 2>/dev/null)"
 echo "$label [$mode] avg=$(g average) 1%low=$(g low_1pct) p50=$(g p50_ms)ms p99=$(g p99_ms)ms >50ms=$(g over_50ms) >100ms=$(g over_100ms) world=$(g world) (${elapsed}s, exit $code)"
