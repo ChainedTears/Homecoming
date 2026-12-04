@@ -10,7 +10,12 @@ mkdir -p "$root/local/strix"
 touch "$q"
 while :; do
   n=$(grep -n -m1 -vE '^\s*(#|$)' "$q" | cut -d: -f1)
-  [ -z "$n" ] && break
+  if [ -z "$n" ]; then
+    # Empty: wait for more (local/strix/stop ends the runner).
+    [ -e "$root/local/strix/stop" ] && break
+    sleep 20
+    continue
+  fi
   line=$(sed -n "${n}p" "$q")
   # Take it off the queue (by line number) before running it.
   sed "${n}d" "$q" > "$q.tmp" && mv "$q.tmp" "$q"
