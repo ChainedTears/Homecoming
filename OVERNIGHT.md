@@ -736,3 +736,9 @@ measured 29.0 fps (28.1, 29.0 so far).
   records) instead of spilling them; or the translator emitting the record
   lookups so that fewer of their results outlive their block. Upper bound
   for the costliest programs: ~16 % of their instructions.
+
+### 15:10: gameplay, with and without the translator switches
+
+- Boat gameplay, 3 runs each: defaults 28.9, 28.1, 29.0 (28.7); the three
+  switches 30.1, 30.9, 31.2 (30.7): **+7 %**, 1 % low 16.3 -> 17.3. PR
+  lobomfz/VIctory-xmem#518 updated with them.
