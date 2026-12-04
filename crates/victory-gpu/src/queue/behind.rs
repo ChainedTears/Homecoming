@@ -491,6 +491,7 @@ impl<W: Work> Lane<W> {
             entry.what.marked(mark.max(floor));
             units = entry.what.units();
         }
+        CURRENT.with(|c| c.set(entry.queue));
         entry.what.go(forced);
         {
             let mut state = self.lock();
@@ -549,6 +550,24 @@ enum Ask {
     Wait(usize, u64),
     Value(crate::list::ValueWait),
     Lists(Recordings),
+}
+
+std::thread_local! {
+    /// The title queue whose entry is being done on this thread.
+    static CURRENT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The host queue a title queue's work goes to: 1 for a compute queue's
+/// when there is a host compute queue (`crate::host::async_compute`), else 0.
+fn host_queue_of(queue: usize) -> usize {
+    if queue == 0 {
+        return 0;
+    }
+    usize::from(crate::list::wants_compute(super::queue(queue as This).kind))
+}
+
+fn current_host_queue() -> usize {
+    host_queue_of(CURRENT.with(std::cell::Cell::get))
 }
 
 impl Work for Job {
@@ -650,6 +669,10 @@ impl Work for Job {
         if most < 2 {
             return Err(next);
         }
+        let own = match self {
+            Job::Run(queue, ..) | Job::Joined(queue, ..) => host_queue_of(*queue),
+            _ => 0,
+        };
         // Nothing but waits and signals that a submission may follow.
         let (count, lists, signals) = match self {
             Job::Run(_, lists, order) => (1, (&*lists, &*order), &[][..]),
@@ -667,6 +690,7 @@ impl Work for Job {
                 if !met {
                     return Err(next);
                 }
+                crate::host::note_value_wait(own);
             }
             &Job::Wait(fence, value) => {
                 if crate::fence::completed(fence as This) < value
@@ -675,6 +699,7 @@ impl Work for Job {
                 {
                     return Err(next);
                 }
+                crate::host::note_wait(fence, value, own);
             }
             Job::Signal(..) => {}
             Job::Run(_, more, order) => {
@@ -734,8 +759,10 @@ impl Work for Job {
             });
         }
         match self {
+            Job::Wait(fence, value) => crate::host::note_wait(fence, value, current_host_queue()),
+            Job::Value(_) => crate::host::note_value_wait(current_host_queue()),
             // (A folded one is unfolded, never done.)
-            Job::Wait(..) | Job::Value(..) | Job::Lists(..) => {}
+            Job::Lists(..) => {}
             Job::Run(queue, lists, order) => {
                 let _ = queue;
                 #[cfg(feature = "diagnostics")]
@@ -765,12 +792,14 @@ impl Work for Job {
                 // (A part that had no list is one all the same.)
                 QUEUED.fetch_sub(1 + parts.len() as u64, Relaxed);
                 for (fence, value) in signals {
+                    crate::host::note_signal(fence, value, host_queue_of(queue));
                     if !crate::host::late_signal(fence, value) {
                         crate::fence::set(fence as This, value);
                     }
                 }
             }
             Job::Signal(fence, value) => {
+                crate::host::note_signal(fence, value, current_host_queue());
                 if !crate::host::late_signal(fence, value) {
                     crate::fence::set(fence as This, value);
                 }

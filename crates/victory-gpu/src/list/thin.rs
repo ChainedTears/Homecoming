@@ -302,7 +302,16 @@ fn give_back(streams: Vec<Vec<u64>>) {
 
 /// A list of ours, closed.
 fn back_list(kind: u32) -> This {
-    if let Some(back) = held(&BACKS).pop() {
+    let compute = super::wants_compute(kind);
+    let taken = {
+        let mut backs = held(&BACKS);
+        backs
+            .iter()
+            // SAFETY: lists of ours nobody uses.
+            .rposition(|&b| unsafe { (*(b as *const List)).host.as_ref() }.is_some_and(|h| h.compute == compute))
+            .map(|at| backs.remove(at))
+    };
+    if let Some(back) = taken {
         // SAFETY: a list of ours nobody uses.
         unsafe { (*(back as *mut List)).kind = kind };
         return back as This;

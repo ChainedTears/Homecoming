@@ -240,10 +240,14 @@ pub(crate) fn idle_pool() -> (u64, u64) {
 /// A host list open for recording: one that has run, as a title's list is
 /// after its reset, or a new one.
 #[cfg(windows)]
-fn fresh_list() -> Option<crate::host::HostList> {
+fn fresh_list(compute: bool) -> Option<crate::host::HostList> {
     let idle = {
         let mut idle = IDLE.lock().unwrap_or_else(|e| e.into_inner());
-        let taken = idle.0.pop();
+        let taken = idle
+            .0
+            .iter()
+            .rposition(|i| i.0.compute == compute)
+            .map(|at| idle.0.remove(at));
         if let Some(Idle(_, bytes, _)) = &taken {
             idle.1 -= bytes;
         }
@@ -251,8 +255,15 @@ fn fresh_list() -> Option<crate::host::HostList> {
     };
     match idle {
         Some(Idle(list, _, _)) => Some(list),
-        None => crate::host::host().and_then(|h| h.new_list().ok()),
+        None => crate::host::host().and_then(|h| h.new_list_of(compute).ok()),
     }
+}
+
+/// Whether a title list of type `kind` records into a compute list of ours
+/// (a compute list, with a compute queue: `crate::host::async_compute`).
+#[cfg(windows)]
+pub(crate) fn wants_compute(kind: u32) -> bool {
+    kind == 2 && crate::host::async_compute() && crate::host::host().is_some_and(|h| h.has_compute_queue())
 }
 
 #[cfg(windows)]
@@ -262,7 +273,7 @@ fn detach_host(list: &mut List) -> Option<crate::host::HostList> {
     {
         return Some(recorded);
     }
-    let empty = fresh_list()?;
+    let empty = fresh_list(wants_compute(list.kind))?;
     empty.close();
     if list.borrow_recording {
         Some(empty)
@@ -356,7 +367,7 @@ fn cut(this: This, wait: ValueWait) {
         list.gate.push(wait);
         return;
     }
-    let Some(fresh) = fresh_list() else {
+    let Some(fresh) = fresh_list(wants_compute(list.kind)) else {
         // shortcut: without a new host list the wait stands before the part
         // it was recorded in.
         static ONCE: std::sync::Once = std::sync::Once::new();
@@ -633,7 +644,7 @@ fn boxed(kind: u32, pipeline: This, thin: bool) -> Box<List> {
         #[cfg(windows)]
         host: crate::host::host()
             .filter(|_| !thin)
-            .and_then(|h| match h.new_list() {
+            .and_then(|h| match h.new_list_of(wants_compute(kind)) {
                 Ok(list) => Some(list),
                 Err(e) => {
                     tracing::warn!(error = %e, "no host command list");
@@ -714,7 +725,7 @@ extern "system" fn reset(this: This, allocator: This, pipeline: This) -> HRESULT
         list.earlier.clear();
         list.gate.clear();
         if list.borrow_recording && list.host.is_none() {
-            list.host = fresh_list();
+            list.host = fresh_list(wants_compute(list.kind));
             if list.host.is_none() {
                 crate::host::fail(format_args!("no command list for the next recording"));
             }
@@ -770,7 +781,7 @@ fn host_barrier(list: &crate::host::HostList, b: &Barrier) -> Option<Barrier> {
                 flags: 0,
                 first: texture.as_raw().cast_const().cast(),
                 second: 0xffff_ffff | (u64::from(before) << 32),
-                last: u64::from(crate::host::legal_state(texture, wanted)),
+                last: u64::from(list.queue_legal(crate::host::legal_state(texture, wanted))),
             })
         }
         1 => Some(Barrier {
@@ -863,7 +874,7 @@ extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) -> 
 pub(crate) fn ensure_state(list: &crate::host::HostList, resource: This, state: u32) {
     use windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_STATES as State;
     if let Some((texture, before)) = list.transition(resource, state) {
-        let state = crate::host::legal_state(texture, state);
+        let state = list.queue_legal(crate::host::legal_state(texture, state));
         let barrier = crate::host::transition(texture, State(before as i32), State(state as i32));
         // SAFETY: an open list and a live texture (the list's states hold
         // it).

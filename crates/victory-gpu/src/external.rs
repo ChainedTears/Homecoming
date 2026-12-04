@@ -27,7 +27,7 @@ impl Recording<'_> {
     pub fn texture(&self, resource: This, state: u32) -> Option<(ID3D12Resource, u32)> {
         let texture = crate::resource::host_resource(resource)?.clone();
         crate::list::ensure_state(self.0, resource, state);
-        let state = crate::host::legal_state(&texture, state);
+        let state = self.0.queue_legal(crate::host::legal_state(&texture, state));
         Some((texture, state))
     }
 
