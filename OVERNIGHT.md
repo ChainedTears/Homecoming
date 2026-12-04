@@ -68,3 +68,22 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
 - Built a wineserver for this exact Proton (`experimental-wine-11.0-20261123b`)
   with the view-tree patch from SlaktarnVI (memory views found by address);
   under test now.
+
+### 23:40 – 00:00: where the frame goes
+
+- During a run the GPU sits at 2871 of 2900 MHz, about 136 W, 82 °C and
+  98 % busy: no clock or power headroom; the win has to come from less work.
+- vkd3d-proton's own GPU profiler (`VKD3D_TIMESTAMP_PROFILE`, built with
+  `-Denable_profiling=true` into a copy of the prefix, `VICTORY_PREFIX`) times
+  each pipeline: the compute work is spread over ~630 pipelines, the costliest
+  3 %, the top 40 together 46 %. No single shader to fix.
+- The translated shaders are very large (the costliest is ~50,000 SPIR-V
+  instructions). A third of that is the console's "zero times anything is
+  zero" multiply written out as compare-and-select; Mesa already folds that
+  pattern back into the GPU's own instruction (`fmulz`), so it costs little.
+- **The likely limit is memory bandwidth.** This GPU has Series X-class
+  compute but ~256 GB/s of memory bandwidth shared with the CPU: close to a
+  Series S (224 GB/s), far from a Series X (560 GB/s). The game runs its
+  Series X profile by default. Testing the Series S profile next.
+- Patched wineserver, first run: 26.3 vs 25.1 fps, frames over 50 ms 335 vs
+  491 (one run each; repeats queued).

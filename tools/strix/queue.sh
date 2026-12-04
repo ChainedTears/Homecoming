@@ -9,10 +9,11 @@ q=$root/local/strix/queue.txt
 mkdir -p "$root/local/strix"
 touch "$q"
 while :; do
-  line=$(grep -m1 -vE '^\s*(#|$)' "$q" || true)
-  [ -z "$line" ] && break
-  # Take it off the queue before running it.
-  awk -v l="$line" 'done || $0 != l { print; next } { done = 1 }' "$q" > "$q.tmp" && mv "$q.tmp" "$q"
+  n=$(grep -n -m1 -vE '^\s*(#|$)' "$q" | cut -d: -f1)
+  [ -z "$n" ] && break
+  line=$(sed -n "${n}p" "$q")
+  # Take it off the queue (by line number) before running it.
+  sed "${n}d" "$q" > "$q.tmp" && mv "$q.tmp" "$q"
   read -r -a words <<< "$line"
   if [ "${words[0]}" = BUILD ]; then
     echo "== build ${words[1]:-release} $(date +%T)"
