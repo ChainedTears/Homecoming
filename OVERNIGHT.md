@@ -373,3 +373,21 @@ All within the preset's own spread: none is worth a default here.
 No gain on average; about 10 % fewer frames over 50 ms in all three runs. A
 mild smoothness option, not a speed one, on this GPU-bound benchmark. The
 setup step stays opt-in (`./setup.sh proton-wineserver`).
+
+### 04:35: vkd3d-proton options and a 30 fps cap (strix preset)
+
+| | avg fps | p50 ms | p95 ms | frames > 2x median | frames > 50 ms |
+|---|---|---|---|---|---|
+| `strix` preset (mean of 3) | 38.1 | 25.5 | 36.8 | ~120 | 140 |
+| `VKD3D_CONFIG=recycle_command_pools` | 38.5 | 25.1 | 36.4 | 112 | 114 |
+| `VKD3D_CONFIG=single_queue` | 34.9 | 27.6 | 40.9 | 70 | 109 |
+| `VKD3D_CONFIG=memory_allocator_skip_clear` | 38.1 | 25.6 | 36.2 | 125 | 130 |
+| `VICTORY_FRAME_INTERVAL_MS=33.333` (30 fps cap) | 29.5 | 33.4 | 35.9 | **36** | 90 |
+
+- `single_queue` is 8 % slower: vkd3d-proton's extra Vulkan queues already
+  help. `recycle_command_pools` might be a small gain; repeat queued.
+- **The 30 fps cap** gives a much steadier picture: frames over twice the
+  median fall from ~120 to 36. A choice for smoothness over average frame
+  rate, since this cutscene swings between about 30 and 45 fps uncapped.
+- The display here is 3840x2160: the `strix` preset's 1920x1080 output scales
+  to it exactly 2:1.
