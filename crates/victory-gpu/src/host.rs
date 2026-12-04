@@ -73,8 +73,8 @@ pub(crate) struct Host {
 
 /// Submissions sent per queue (direct, compute), and waits of one queue for
 /// the other made, since the last stats line.
-pub(crate) static ASYNC_SENT: [std::sync::atomic::AtomicU64; 5] =
-    [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+pub(crate) static ASYNC_SENT: [std::sync::atomic::AtomicU64; 6] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 6];
 
 /// Title fence signals that went into the line behind a host queue's work:
 /// by fence (its address), the value, the host queue (0 direct, 1 compute)
@@ -122,11 +122,20 @@ pub(crate) fn note_wait(fence: usize, value: u64, on: usize) {
 /// A title queue whose work goes to host queue `on` passed a wait for a
 /// memory value, which either queue's work may write: its next submission
 /// waits for the other queue's last one.
-pub(crate) fn note_value_wait(on: usize) {
+pub(crate) fn note_value_wait(wait: &crate::list::ValueWait, on: usize) {
     let Some(host) = host().filter(|h| h.compute_queue.is_some()) else {
         return;
     };
-    let number = host.last_signal[1 - on].load(Ordering::Acquire);
+    let number = match late_writer(wait) {
+        Some(Some((from, _))) if from == on => {
+            ASYNC_SENT[5].fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        Some(Some((_, number))) => number,
+        // Landed between (the card ran it): nothing to wait for.
+        Some(None) if wait.met() => return,
+        _ => host.last_signal[1 - on].load(Ordering::Acquire),
+    };
     let mut pending = host.pending_wait.lock().unwrap_or_else(|e| e.into_inner());
     pending[on] = pending[on].max(number);
     ASYNC_SENT[3].fetch_add(1, Ordering::Relaxed);
@@ -2865,6 +2874,8 @@ struct Flight {
     number: u64,
     /// The value signalled on the host's fence behind it.
     fence: u64,
+    /// The host queue it went to: 0 direct, 1 compute.
+    on: usize,
     lists: Vec<crate::list::Detached>,
     order: Vec<usize>,
     card: Option<CardPlan>,
@@ -3519,6 +3530,41 @@ pub(crate) fn late_met_known(wait: &crate::list::ValueWait) -> Option<bool> {
         }
     }
     None
+}
+
+/// The flight in the air whose bottom-of-pipe write meets `wait`, as its
+/// host queue and the count signalled behind it: `Some(None)` if none of
+/// them writes there, `None` if a flight may write there in a way not known
+/// here (shaders, a timestamp, another width).
+pub(crate) fn late_writer(wait: &crate::list::ValueWait) -> Option<Option<(usize, u64)>> {
+    let (address, bytes) = wait.place();
+    let line = line();
+    let mut unsure = touches(&line.written, address, address + bytes);
+    let mut flight = None;
+    let mut found = None;
+    for item in &line.line {
+        match item {
+            Late::Run(f) => flight = Some((f.on, f.fence)),
+            Late::Write(at, what, n) => {
+                if *at >= address + bytes || address >= *at + *n {
+                    continue;
+                }
+                match what {
+                    crate::queue::Written::Value(v) if *at == address && *n >= bytes => {
+                        if wait.holds_for(*v) && found.is_none() {
+                            found = flight;
+                        }
+                    }
+                    _ => unsure = true,
+                }
+            }
+            Late::Signal(..) => {}
+        }
+    }
+    if found.is_some() {
+        return Some(found);
+    }
+    (!unsure).then_some(None)
 }
 
 /// Settles the flights in the air, if any ([`Host::settle`]), for reason
@@ -4425,9 +4471,9 @@ impl Host {
     }
 
     fn send_late(&self, lists: Vec<crate::list::Detached>, order: Vec<usize>, parts: &[usize]) {
-        let sent = {
+        let (sent, on) = {
             let runs: Vec<&HostList> = order.iter().map(|&i| lists[i].host()).collect();
-            self.submit(&runs, parts, true)
+            (self.submit(&runs, parts, true), usize::from(on_compute(self, &runs)))
         };
         let Some((submitted, sent)) = sent else {
             // (Not reached: a submission sent ahead always comes back.)
@@ -4448,6 +4494,7 @@ impl Host {
             items.push(Late::Run(Flight {
                 number: sent.number,
                 fence: *submitted,
+                on,
                 lists,
                 order,
                 card: sent.card,
@@ -4498,6 +4545,7 @@ impl Host {
             items.push(Late::Run(Flight {
                 number,
                 fence: *submitted,
+                on: 0,
                 lists: Vec::new(),
                 order: Vec::new(),
                 card: sent.card,
@@ -8108,7 +8156,7 @@ impl Meter {
             crate::framegen::direct_line(frames * ms / 1000.0);
             rec::line(frames);
             if async_compute() {
-                let n = [0, 1, 2, 3, 4].map(|i| ASYNC_SENT[i].swap(0, Ordering::Relaxed) as f64 / frames);
+                let n = [0, 1, 2, 3, 4, 5].map(|i| ASYNC_SENT[i].swap(0, Ordering::Relaxed) as f64 / frames);
                 tracing::info!(
                     target: "stats",
                     direct = crate::two(n[0]),
@@ -8116,6 +8164,7 @@ impl Meter {
                     fence_waits = crate::two(n[2]),
                     value_waits = crate::two(n[3]),
                     card_waits_made = crate::two(n[4]),
+                    value_waits_same_queue = crate::two(n[5]),
                     "submissions per host queue"
                 );
             }

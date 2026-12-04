@@ -720,7 +720,7 @@ impl Work for Job {
                 // Met by a flight not landed yet (or by this submission's own
                 // lists, the same queue): the other queue's flight is waited for.
                 if !wait.met() && !hosts().any(|list| crate::host::will_meet(list, wait)) {
-                    crate::host::note_value_wait(own);
+                    crate::host::note_value_wait(wait, own);
                 }
             }
             &Job::Wait(fence, value) => {
@@ -795,7 +795,7 @@ impl Work for Job {
             // wait for on the card.
             Job::Value(wait) => {
                 if !wait.met() {
-                    crate::host::note_value_wait(current_host_queue());
+                    crate::host::note_value_wait(&wait, current_host_queue());
                 }
             }
             // (A folded one is unfolded, never done.)
