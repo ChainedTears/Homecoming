@@ -284,3 +284,26 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
   driver patch makes for its own "kick" submissions (`radv_amdgpu_um_kick`),
   but that needs the kernel log (`journalctl -k`, root or the `adm` group) to
   confirm: look for `amdgpu` ring timeouts at those times.
+
+### 03:40: the biggest structural lead: one host queue for everything
+
+- xmem sends the work of **every title queue through one line, in the
+  title's call order, onto one host DIRECT queue** (`queue/behind.rs`: "one
+  line for all queues"; `host.rs` creates a single `ID3D12CommandQueue`). On
+  the console the title's compute queue (`{COMPUTE, 0, pipe 1, queue 0}`) runs
+  beside graphics; here its dispatches are interleaved into one stream, and
+  every barrier or cross-queue fence wait in either stream holds up both.
+- That fits the profile: about a third of the compute time is in dispatches of
+  at most 1,024 threads, which leave most of a 40-CU GPU idle unless something
+  runs beside them.
+- Neither vkd3d-proton nor RADV adds a stall between the ~200 command lists a
+  frame (RADV is exempt from vkd3d's per-submit host barrier), so the single
+  queue, not the list count, is the structural limit.
+- Not attempted overnight: xmem's own work in that line (uploads, copies back
+  into title memory, recycled upload slots counted against one fence timeline)
+  assumes a single GPU timeline, and splitting it unattended risks corruption
+  that a frame-rate benchmark would not show. A design for later: a host
+  COMPUTE queue for the title's compute queue, compute-type host lists for it,
+  the title's cross-queue fence waits mapped to host queue waits, and xmem's
+  own uploads and copies kept on the direct queue with an explicit wait before
+  any compute list that reads them.
