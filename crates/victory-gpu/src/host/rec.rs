@@ -49,9 +49,38 @@ pub(crate) fn count_title(barriers: impl Iterator<Item = (u32, bool)>) {
     }
 }
 
+/// Transitions by (before, after) state, for the stats line every ten
+/// seconds.
+static PAIRS: Mutex<Vec<(u32, u32, u64)>> = Mutex::new(Vec::new());
+
+fn count_pair(before: u32, after: u32) {
+    let mut pairs = PAIRS.lock().unwrap_or_else(|e| e.into_inner());
+    match pairs.iter_mut().find(|p| p.0 == before && p.1 == after) {
+        Some(p) => p.2 += 1,
+        None => pairs.push((before, after, 1)),
+    }
+}
+
+/// The ten commonest transitions since the last call, per frame.
+pub(crate) fn pairs_line(frames: f64) {
+    let mut pairs = std::mem::take(&mut *PAIRS.lock().unwrap_or_else(|e| e.into_inner()));
+    pairs.sort_by(|a, b| b.2.cmp(&a.2));
+    let text: Vec<String> = pairs
+        .iter()
+        .take(10)
+        .map(|&(b, a, n)| format!("{b:#x}->{a:#x}:{:.1}", n as f64 / frames))
+        .collect();
+    tracing::info!(target: "stats", pairs = %text.join(" "), "host transitions");
+}
+
 fn count_host(barriers: &[D3D12_RESOURCE_BARRIER]) {
     STATS[CALLS].fetch_add(1, Relaxed);
     for b in barriers {
+        if b.Type == D3D12_RESOURCE_BARRIER_TYPE_TRANSITION {
+            // SAFETY: a transition barrier's union member.
+            let t = unsafe { &b.Anonymous.Transition };
+            count_pair(t.StateBefore.0 as u32, t.StateAfter.0 as u32);
+        }
         let k = match b.Type {
             D3D12_RESOURCE_BARRIER_TYPE_TRANSITION => 0,
             D3D12_RESOURCE_BARRIER_TYPE_ALIASING => 1,

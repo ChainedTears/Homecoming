@@ -7896,6 +7896,16 @@ impl Meter {
             card_clock_line(frames, ms);
             crate::framegen::direct_line(frames * ms / 1000.0);
             rec::line(frames);
+            {
+                static TICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                static FRAMES: std::sync::Mutex<f64> = std::sync::Mutex::new(0.0);
+                let mut sum = FRAMES.lock().unwrap_or_else(|e| e.into_inner());
+                *sum += frames;
+                if TICKS.fetch_add(1, Ordering::Relaxed) % 10 == 9 {
+                    rec::pairs_line(*sum);
+                    *sum = 0.0;
+                }
+            }
             crate::list::kinds_line(frames);
             #[cfg(feature = "diagnostics")]
             spans::line(frames);
