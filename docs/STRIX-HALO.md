@@ -43,7 +43,8 @@ five minutes, once).
 
 - `./setup.sh proton-wineserver`: Proton Experimental's wineserver with memory
   views found by address (`patches/proton-wineserver.patch`, from SlaktarnVI);
-  `env.sh` uses it while it matches the installed Proton.
+  `env.sh` uses it while it matches the installed Proton. Here: no average
+  gain, about 10 % fewer frames over 50 ms (3 runs each).
 - `tools/strix/bench.sh <label> [rt|nort] [VAR=value ...]`: one unattended
   benchmark with this PC's settings: it loads the last save, waits for the
   world, records frame times and stutter figures, and closes. Results in
