@@ -825,6 +825,7 @@ extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) -> 
         }
         // SAFETY: the title passes `count` barriers.
         let barriers = unsafe { std::slice::from_raw_parts(barriers, count as usize) };
+        crate::host::rec::count_title(barriers.iter().map(|b| (b.kind, b.first.is_null())));
         let mut host: Vec<Barrier> = barriers
             .iter()
             .filter_map(|b| host_barrier(list, b))
@@ -835,6 +836,7 @@ extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) -> 
             b.kind != 1 && !b.first.is_null() && crate::resource::buffer_bytes(b.first).is_some()
         }) {
             host.push(UAV_BARRIER);
+            crate::host::rec::STATS[crate::host::rec::BUFFER_WAITS].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             #[cfg(feature = "diagnostics")]
             crate::copystat::add(crate::copystat::C::WaitsForBuffers, 1);
         }
@@ -1627,6 +1629,9 @@ extern "system" fn driver_hint(_: This, _feature: u64, _value: u64) -> u64 {
 /// `THREAD_DIMENSIONS`; the ray-tracing structure builder dispatches this way).
 extern "system" fn dispatch_x(this: This, x: u32, y: u32, z: u32, flags: u32) {
     count_dispatch();
+    // SAFETY: `this` is one of our lists. (Counts are threads here when the
+    // flag says so; the group count is then an upper bound.)
+    count_by_kind(unsafe { (*this.cast::<List>()).kind }, x, y, z);
     #[cfg(windows)]
     with_state(this, |list, s| s.dispatch(list, x, y, z, flags));
     #[cfg(not(windows))]
@@ -1954,6 +1959,8 @@ mod state {
     }
     pub(super) extern "system" fn dispatch(this: This, x: u32, y: u32, z: u32) {
         super::count_dispatch();
+        // SAFETY: `this` is one of our lists.
+        super::count_by_kind(unsafe { (*this.cast::<super::List>()).kind }, x, y, z);
         with_state(this, |list, s| s.dispatch(list, x, y, z, 0));
     }
     /// `DispatchMesh(x, y, z)` (the PC method of List6); the title's mesh
@@ -2126,6 +2133,42 @@ pub(crate) fn take_indirect() -> u64 {
     INDIRECT.swap(0, std::sync::atomic::Ordering::Relaxed)
 }
 static INDIRECT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Since the last frame-rate line, per title list type (0 direct, 2 compute,
+/// others): dispatches and their thread groups.
+pub(crate) static BY_KIND: [std::sync::atomic::AtomicU64; 6] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 6];
+
+fn count_by_kind(kind: u32, x: u32, y: u32, z: u32) {
+    let k = match kind {
+        0 => 0,
+        2 => 1,
+        _ => 2,
+    };
+    BY_KIND[2 * k].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    BY_KIND[2 * k + 1].fetch_add(
+        u64::from(x) * u64::from(y) * u64::from(z),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// For the frame-rate line.
+pub(crate) fn kinds_line(frames: f64) {
+    let n: Vec<f64> = BY_KIND
+        .iter()
+        .map(|c| c.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / frames)
+        .collect();
+    tracing::info!(
+        target: "stats",
+        direct_dispatches = crate::two(n[0]),
+        direct_groups = crate::two(n[1]),
+        compute_dispatches = crate::two(n[2]),
+        compute_groups = crate::two(n[3]),
+        other_dispatches = crate::two(n[4]),
+        other_groups = crate::two(n[5]),
+        "dispatches by list type"
+    );
+}
+
 fn count_dispatch() {
     DISPATCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     TOTALS[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);

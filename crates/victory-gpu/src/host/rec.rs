@@ -24,9 +24,44 @@ struct Held(Vec<D3D12_RESOURCE_BARRIER>);
 unsafe impl Send for Held {}
 
 /// Since the last frame-rate line: barrier calls asked for while held, and
-/// calls made of them.
-pub(crate) static STATS: [std::sync::atomic::AtomicU64; 2] =
-    [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+/// calls made of them; then barrier calls on host lists, the barriers in them
+/// by kind (transition, aliasing, UAV on a resource, UAV on everything), the
+/// title's barrier calls and barriers, the title's barriers on everything,
+/// and the global UAV barriers a barrier on a title buffer became.
+pub(crate) static STATS: [std::sync::atomic::AtomicU64; 11] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 11];
+const CALLS: usize = 2;
+const KINDS: usize = 3;
+const TITLE_CALLS: usize = 7;
+const TITLE_BARRIERS: usize = 8;
+const TITLE_GLOBAL: usize = 9;
+pub(crate) const BUFFER_WAITS: usize = 10;
+
+/// Counts a title barrier call: its barriers' kinds and whether each names
+/// no resource.
+pub(crate) fn count_title(barriers: impl Iterator<Item = (u32, bool)>) {
+    STATS[TITLE_CALLS].fetch_add(1, Relaxed);
+    for (kind, global) in barriers {
+        STATS[TITLE_BARRIERS].fetch_add(1, Relaxed);
+        if global && kind == 2 {
+            STATS[TITLE_GLOBAL].fetch_add(1, Relaxed);
+        }
+    }
+}
+
+fn count_host(barriers: &[D3D12_RESOURCE_BARRIER]) {
+    STATS[CALLS].fetch_add(1, Relaxed);
+    for b in barriers {
+        let k = match b.Type {
+            D3D12_RESOURCE_BARRIER_TYPE_TRANSITION => 0,
+            D3D12_RESOURCE_BARRIER_TYPE_ALIASING => 1,
+            // SAFETY: a UAV barrier's union member.
+            _ if unsafe { b.Anonymous.UAV.pResource.is_none() } => 3,
+            _ => 2,
+        };
+        STATS[KINDS + k].fetch_add(1, Relaxed);
+    }
+}
 
 pub(crate) struct Rec {
     list: ID3D12GraphicsCommandList,
@@ -75,6 +110,7 @@ impl Rec {
         if self.any.load(Relaxed) {
             self.flush();
         }
+        count_host(barriers);
         // SAFETY: the caller's.
         unsafe { self.list.ResourceBarrier(barriers) };
         // A resource whose state changes again: what is held goes first, so
@@ -116,4 +152,20 @@ pub(crate) fn line(frames: f64) {
     if asked > 0.0 {
         tracing::info!("barrier calls per frame: {asked:.0} asked for, {made:.0} made of them");
     }
+    let n: Vec<f64> = (CALLS..STATS.len())
+        .map(|i| STATS[i].swap(0, Relaxed) as f64 / frames)
+        .collect();
+    tracing::info!(
+        target: "stats",
+        calls = crate::two(n[0]),
+        transitions = crate::two(n[1]),
+        aliasing = crate::two(n[2]),
+        uav = crate::two(n[3]),
+        uav_all = crate::two(n[4]),
+        title_calls = crate::two(n[5]),
+        title_barriers = crate::two(n[6]),
+        title_all = crate::two(n[7]),
+        buffer_waits = crate::two(n[8]),
+        "host barriers"
+    );
 }
