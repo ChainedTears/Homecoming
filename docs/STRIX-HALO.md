@@ -18,6 +18,12 @@ In the F1 menu (or `run.conf`), choose a preset:
 The first start after choosing one prepares every pipeline again (about
 five minutes, once).
 
+For a steadier picture rather than a higher average, add
+`VICTORY_FRAME_INTERVAL_MS=33.333` (a 30 fps cap): with the `strix` preset,
+frames slower than twice the median fall from about 120 to 36 in the
+3-minute benchmark. On a 3840x2160 screen the `strix` preset's 1920x1080
+output scales exactly 2:1.
+
 ## What mattered on this machine
 
 - **The GPU is the limit.** During a run it holds 2871 of 2900 MHz at
