@@ -12,8 +12,8 @@ In the F1 menu (or `run.conf`), choose a preset:
 
 | Preset | What it is | Measured (cutscene benchmark) |
 |---|---|---|
-| `strix` | Series S profile (1280x720 rendered, 1920x1080 output), ray tracing on, three translator options | ~37.5 fps (Series X default: 25.1) |
-| `strix-1440` | Series X profile at half render scale (1280x720 rendered, 2560x1440 output), ray tracing on, the same translator options | see OVERNIGHT.md |
+| `strix` | Series S profile (1280x720 rendered, 1920x1080 output), ray tracing on, three translator options | 37.3 / 38.3 fps cutscene, 37.7 gameplay (Series X default: 25.1) |
+| `strix-1440` | Series X profile at half render scale (1280x720 rendered, 2560x1440 output), ray tracing on, the same translator options | 34.8 fps cutscene |
 
 The first start after choosing one prepares every pipeline again (about
 five minutes, once).
@@ -35,6 +35,9 @@ five minutes, once).
 - Not helpful here: the APU memory type (`VICTORY_APU_WC`, an experiment),
   wave32 for compute, wave32 for pixels (slower), `VICTORY_BVH_LOOKAHEAD`.
   `VICTORY_UNIFORM_GUEST_LOADS=1` and `VICTORY_SHADER_OPT=191` hung the GPU.
+- **GPU resets** happen now and then (about 1 run in 12 overnight, at
+  different settings), always with the game's own context named innocent;
+  see OVERNIGHT.md.
 
 ## Tools
 
