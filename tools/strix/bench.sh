@@ -48,11 +48,24 @@ done < <(systemctl --user show-environment 2>/dev/null)
 for kv in "$@"; do case "$kv" in *=*) export "$kv";; esac; done
 
 # The same start every time (and the user's save kept as it was): the saves
-# are put back from local/strix/save-backup/baseline.tar.gz before each run.
-base=$root/local/strix/save-backup/baseline.tar.gz
+# are put back from local/strix/save-backup/baseline.tar.gz before each run
+# (BENCH_SAVE=<name>: from save-backup/<name>.tar.gz instead). Saves written
+# since the last restore (the user played and saved in between) are kept
+# first, in save-backup/kept-<time>.tar.gz.
+backups=$root/local/strix/save-backup
+base=$backups/${BENCH_SAVE:-baseline}.tar.gz
+if [ -n "${BENCH_SAVE:-}" ] && [ ! -f "$base" ]; then
+  echo "no save backup $base" >&2
+  exit 2
+fi
 if [ -f "$base" ]; then
   data=$root/local/data/7952987A
-  rm -rf "$data/saves" && mkdir -p "$data" && tar xzf "$base" -C "$data"
+  mark=$backups/.restored
+  if [ -d "$data/saves" ] && { [ ! -f "$mark" ] || [ -n "$(find "$data/saves" "$data/storage" -newer "$mark" -type f 2>/dev/null | head -1)" ]; }; then
+    kept=$backups/kept-$(date +%Y%m%d-%H%M%S).tar.gz
+    tar czf "$kept" -C "$data" saves $( [ -d "$data/storage" ] && echo storage ) && echo "saves written since the last run kept in $kept" >&2
+  fi
+  rm -rf "$data/saves" && mkdir -p "$data" && tar xzf "$base" -C "$data" && touch "$mark"
 fi
 # CPUS=<list>: the whole game on those processors (taskset).
 pin=()
@@ -66,6 +79,8 @@ BENCH_OUT=$out "${pin[@]}" timeout -k 20s $(( ${BENCH_MIN:-3} * 60 + 900 ))s \
   VICTORY_BENCH_PAN_FLIP=${BENCH_FLIP:-20} VICTORY_SKIP_BINK=1 "$@" > "$out/run.log" 2>&1
 code=$?
 cleanup
+# What the run itself saved is not the user's.
+[ -f "${mark:-}" ] && touch "$mark"
 elapsed=$(( $(date +%s) - start ))
 ln -sf run.log "$out/game.log"
 

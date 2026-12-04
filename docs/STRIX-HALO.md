@@ -57,6 +57,13 @@ output scales exactly 2:1.
   benchmark with this PC's settings: it loads the last save, waits for the
   world, records frame times and stutter figures, and closes. Results in
   `local/strix/results.tsv`. `tools/strix/queue.sh` runs a list of them.
+  Before each run the saves are put back from
+  `local/strix/save-backup/baseline.tar.gz` (`BENCH_SAVE=<name>`: from
+  `<name>.tar.gz`); saves written since the last run, by playing in between,
+  are first kept in `local/strix/save-backup/kept-<time>.tar.gz`. To
+  benchmark a spot of your own: save there, then copy the newest
+  `kept-*.tar.gz` (after the next run) or pack `local/data/7952987A/saves`
+  and `storage` yourself into `save-backup/<name>.tar.gz`.
 - In the game, `VICTORY_BENCH_WORLD=1`, `VICTORY_BENCH_SHOTS`,
   `VICTORY_BENCH_PAN`/`_WALK`, `VICTORY_BENCH_OWN=1`, `VICTORY_BENCH_ONCE=1`
   (see the commit messages) make the built-in benchmark usable unattended.
