@@ -153,3 +153,10 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
   hung). Kernel logs need root here. Next: a gameplay benchmark that starts
   timing 310 s after the world appears, to see whether it repeats.
 - `VICTORY_BENCH_WALK=<y>` added (left stick held), for gameplay runs.
+- The SMU's own counters (`gpu_metrics` v3.0, read without root) during a
+  run with the GPU 95-98 % busy: DRAM reads ~39,000 and writes ~25,000 per
+  sample. If the unit is MB/s (as the APU firmware reports it), that is about
+  64 GB/s of a theoretical 256 GB/s: **not bandwidth-starved after all**, but
+  limited by shader execution. That puts the weight on how efficient the
+  translated shaders are (wave size, the translator's clean-up passes, guest
+  loads), all queued.
