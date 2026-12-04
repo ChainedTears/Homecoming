@@ -535,6 +535,9 @@ pub(crate) struct HostPipeline {
     /// listing (empty for compute).
     #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
     pub(crate) state: String,
+    /// Whether its draws may write the depth or stencil plane (true for
+    /// compute).
+    pub(crate) writes_depth: bool,
 }
 
 /// Logs a pipeline that gets no host pipeline, once per reason.
@@ -802,6 +805,7 @@ impl HostPipeline {
                 inputs: Vec::new(),
                 rects: false,
                 state: String::new(),
+                writes_depth: true,
             });
         }
         let Some(g) = g else {
@@ -865,6 +869,7 @@ impl HostPipeline {
                 inputs: Vec::new(),
                 rects: false,
                 state: String::new(),
+                writes_depth: true,
             });
         }
 
@@ -993,6 +998,17 @@ impl HostPipeline {
             slots: g.slots(),
             inputs: g.elements(),
             rects: rect_gs.is_some(),
+            writes_depth: {
+                let d = &g.depth;
+                let keep = D3D12_STENCIL_OP_KEEP;
+                let face = |f: &D3D12_DEPTH_STENCILOP_DESC| {
+                    f.StencilFailOp != keep || f.StencilDepthFailOp != keep || f.StencilPassOp != keep
+                };
+                (d.DepthEnable.as_bool() && d.DepthWriteMask != D3D12_DEPTH_WRITE_MASK_ZERO)
+                    || (d.StencilEnable.as_bool()
+                        && d.StencilWriteMask != 0
+                        && (face(&d.FrontFace) || face(&d.BackFace)))
+            },
             state: {
                 let (d, r, b) = (&g.depth, &g.rasterizer, &g.blend.RenderTarget[0]);
                 let face = |f: &D3D12_DEPTH_STENCILOP_DESC| {

@@ -490,6 +490,10 @@ pub(crate) struct State {
     depth: usize,
     /// The host state the bound depth view needs ([`depth_state`]).
     depth_state: u32,
+    /// The host state the depth target is in for the draw being prepared:
+    /// the read state for a pipeline that writes neither plane, if
+    /// [`tested_depth_reads`].
+    depth_now: u32,
     /// The title's primitive topology (the host's may differ).
     topology: u32,
     /// What the title set that goes straight onto the host list, kept for
@@ -1883,6 +1887,11 @@ impl State {
             // Its geometry stage would turn each triangle into a rectangle.
             once!("a rectangle pipeline drawn with another topology");
         }
+        self.depth_now = if self.depth_state == DEPTH_WRITE && !p.writes_depth && tested_depth_reads() {
+            DEPTH_READ
+        } else {
+            self.depth_state
+        };
         if !self.bind(list, p, false) {
             return false;
         }
@@ -1970,7 +1979,7 @@ impl State {
         // and back for every such draw).
         let state = if self.depth == 0 {
             0
-        } else if self.depth_state == DEPTH_READ {
+        } else if self.depth_now == DEPTH_READ {
             let (tested, read) = TESTED_DEPTH.get();
             if read && tested == self.depth {
                 DEPTH_READ | SHADER_RESOURCE
@@ -2055,7 +2064,7 @@ impl State {
         }
         // The depth target a draw only tests, for the views of it that the
         // draw's shaders read (`readable`).
-        let tested = if !compute && self.depth_state == DEPTH_READ {
+        let tested = if !compute && self.depth_now == DEPTH_READ {
             self.depth
         } else {
             0
@@ -6019,6 +6028,15 @@ pub(crate) fn view_kind(view: &View) -> Option<ResourceType> {
         View::Unordered(..) | View::Placed(true, ..) => Some(ResourceType::Uav),
         _ => None,
     }
+}
+
+/// `VICTORY_TESTED_DEPTH_READ=1`: a writable depth view drawn with a pipeline
+/// that writes neither plane keeps its texture in the depth read state (with
+/// the shader read states if the draw also samples it), not the write state:
+/// no move to the write state and back around draws that only test depth.
+fn tested_depth_reads() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VICTORY_TESTED_DEPTH_READ").is_ok_and(|v| v.trim() == "1"))
 }
 
 /// The host state a depth view needs of its texture: the read state if the
