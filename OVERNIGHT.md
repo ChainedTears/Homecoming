@@ -521,3 +521,20 @@ fewer pixels.
   28.1).
 - `bench.sh` now takes the display from the user manager at each run: the
   queue that outlived the shell had an old X11 cookie.
+
+### 08:00: what the GPU is asked to do per frame (Series X, 1440p)
+
+- Dispatches: **636 on the title's graphics lists, 336 on its compute
+  lists** (35 % of dispatches, 23 % of thread groups). All of it runs on one
+  host queue.
+- Barriers: the title itself asks for 4 a frame; xmem records ~416 barrier
+  calls a frame: ~388 texture state transitions (its own state tracking, the
+  console having none) and ~27 global UAV barriers.
+- The transitions are real hazards, not redundant flips: write->read (UAV to
+  shader resource) ~147, upload->read ~74, render target->read ~51,
+  read->write ~48, copy source->write ~30 per frame. Read states are already
+  combined (0xC0). RADV merges barrier calls with no work between them, so
+  joining calls (an old opt-in, removed upstream) would not help here.
+- So on one queue the frame is a long chain of short, dependent passes; the
+  title's compute work cannot fill the gaps as it does on the console.
+  Measuring that with the diagnostics build's GPU timeline next.
