@@ -38,6 +38,11 @@ cleanup() {
   rm -f "$root/local/restart"
 }
 cleanup
+# The desktop session's display, as it is now (a session restarted while a
+# long queue ran leaves it with an old X11 cookie).
+while IFS='=' read -r k v; do
+  case "$k" in DISPLAY|XAUTHORITY|WAYLAND_DISPLAY) export "$k=$v";; esac
+done < <(systemctl --user show-environment 2>/dev/null)
 # Settings also go into the environment: some (PATCHED_WINESERVER, RADV_*,
 # VKD3D_*) are read before run.sh looks at its arguments.
 for kv in "$@"; do case "$kv" in *=*) export "$kv";; esac; done
