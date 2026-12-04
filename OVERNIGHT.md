@@ -169,3 +169,18 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
   this time (the earlier one has not repeated).
 - The scripted camera turn (`VICTORY_BENCH_PAN`) did not visibly turn the
   camera in this segment; to look at.
+
+### 01:00 – 01:25: driver wave size and translator options (Series S, cutscene)
+
+| Change | avg fps | 1% low | frames > 50 ms | vs Series S (35.4-35.5) |
+|---|---|---|---|---|
+| `RADV_PERFTEST=cswave32` (run 2, warm) | 35.6 | 15.8 | 144 | same |
+| `RADV_PERFTEST=pswave32` (run 2, warm) | 34.2 | 15.6 | 145 | -3.5 %: worse |
+| `VICTORY_UNIFORM_GUEST_LOADS=1` | - | - | - | **GPU hang** (device removed) |
+| `VICTORY_CLUSTER_GUEST_LOADS=1` | 35.7 | 16.3 | 124 | +0.8 %, fewer long frames; repeat queued |
+
+- A per-thread look during a run: the title's main thread ~83 % of a core,
+  xmem's submit thread ~18 %, and while pipelines are made (a cold driver
+  cache, as with a new wave size) four `victory-pipeline` workers at 99 %.
+- Re-translating with an option is cheap: all 99,299 pipelines were made
+  again in 64 s at start.
