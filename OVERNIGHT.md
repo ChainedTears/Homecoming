@@ -414,3 +414,11 @@ frame scales with the render size, and the rest is fixed-size work (ray
 tracing structures, culling, simulation passes).
 - `strix` preset, fourth reference: 37.4 (four runs: 37.3, 38.3, 38.6, 37.4;
   mean 37.9).
+
+### 05:40: last repeats; GPU resets and the patched wineserver
+
+- Series S again 35.0, Series X at render scale 0.5 again 32.9; strix-1440 with
+  ray tracing off 42.4 (+21 % over 35.0, the same share as on Series S).
+- `wsrv-rt-2` ended in a GPU reset: **2 of the 9 runs with the patched
+  wineserver reset, against about 4 of 76 without it.** Too few to be sure,
+  but enough to keep `./setup.sh proton-wineserver` opt-in.

@@ -50,7 +50,9 @@ output scales exactly 2:1.
 - `./setup.sh proton-wineserver`: Proton Experimental's wineserver with memory
   views found by address (`patches/proton-wineserver.patch`, from SlaktarnVI);
   `env.sh` uses it while it matches the installed Proton. Here: no average
-  gain, about 10 % fewer frames over 50 ms (3 runs each).
+  gain, about 10 % fewer frames over 50 ms (3 runs each), but 2 of its 9 runs
+  ended in a GPU reset against about 4 of 76 others: keep it opt-in until
+  that is understood.
 - `tools/strix/bench.sh <label> [rt|nort] [VAR=value ...]`: one unattended
   benchmark with this PC's settings: it loads the last save, waits for the
   world, records frame times and stutter figures, and closes. Results in
