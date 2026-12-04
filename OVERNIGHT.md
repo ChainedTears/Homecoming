@@ -214,3 +214,20 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
 - `./setup.sh proton-wineserver` builds Proton's wineserver with memory views
   found by address for the installed Proton Experimental; env.sh uses it while
   its version matches. Repeats against stock Proton running now.
+
+### 02:10: patched wineserver repeats, record places
+
+| Run (Series S, cutscene) | avg fps | 1% low | frames > 50 ms |
+|---|---|---|---|
+| Series S, run 3 (reference) | 35.6 | 16.3 | 135 |
+| patched wineserver, run 1 | 35.5 | 16.2 | 141 |
+| patched wineserver, run 2 | 36.6 | 17.5 | 111 |
+| clustered loads + `VICTORY_RECORD_PLACES=1` | **36.8** | 16.3 | 136 |
+
+- The patched wineserver: 35.5 and 36.6 against 35.4-35.6. The second run is
+  the best Series S run so far, the first is no different: not settled; a
+  third run is queued. On this GPU-bound benchmark it is at most a small gain.
+- `VICTORY_RECORD_PLACES=1` (shaders find a texture's view through its record
+  instead of hashing its key in every wave) on top of clustered loads: 36.8,
+  +2 % over clustered loads alone (36.0 mean) and +3.7 % over Series S. Its
+  first start re-prepares every pipeline (325 s, once).
