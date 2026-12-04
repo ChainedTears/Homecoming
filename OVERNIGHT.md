@@ -538,3 +538,27 @@ fewer pixels.
 - So on one queue the frame is a long chain of short, dependent passes; the
   title's compute work cannot fill the gaps as it does on the console.
   Measuring that with the diagnostics build's GPU timeline next.
+
+### 08:15: async compute, built (commit `6151c58`)
+
+With the title's compute queue carrying a third of the dispatches, and a
+frame made of hundreds of short dependent passes on one queue, the one
+structural change left is to give that compute work a host queue of its
+own, as the console has. `VICTORY_ASYNC_COMPUTE=1` (off by default):
+
+- the title's compute lists record into compute-type host lists (their own
+  pools of idle lists, replay lists and preludes; texture states trimmed to
+  those a compute queue knows; the one draw xmem might add there, a depth
+  plane pass, is left out);
+- their submissions go to a host compute queue; both queues keep the one
+  submission count, each signalling its own fence, and "what has run" is
+  the least completed value of a queue with work outstanding (it can say
+  less than has run, never more), so the landing of flights, the recycling
+  of preludes and upload memory work as before;
+- ordering: the submission lane records behind which host queue's work
+  each title fence signal went; a title queue passing a wait on it from the
+  other host queue makes its next submission wait for that work on the card.
+  Memory-value waits wait for the other queue's last submission.
+
+Also: with the translator options on the fixed driver, a full-quality run
+measured 29.0 fps (28.1, 29.0 so far).
