@@ -499,6 +499,13 @@ fn symbol<T: Copy>(library: *mut c_void, name: &std::ffi::CStr) -> Option<T> {
     Some(unsafe { std::mem::transmute_copy(&at) })
 }
 
+/// `VICTORY_APU_WC=1`: on an integrated Radeon, write-combined title memory
+/// goes to the device-local, host-visible memory type instead of host-cached
+/// RAM (see `load`).
+fn apu_write_combined() -> bool {
+    std::env::var("VICTORY_APU_WC").is_ok_and(|v| v.trim() == "1")
+}
+
 fn card_memory(memory: &MemoryProperties) -> Option<(u32, u64)> {
     let kinds = &memory.kinds[..memory.types as usize];
     let kind = kinds
@@ -608,11 +615,25 @@ fn load() -> Option<Um> {
     let ram = kinds
         .iter()
         .position(|k| k.flags == HOST_VISIBLE | HOST_COHERENT | HOST_CACHED)? as u32;
-    let vram = if is_integrated {
+    let vram = if is_integrated && !apu_write_combined() {
         // RADV exposes device-local heaps on APUs too, but they still draw
         // from system RAM. Avoid migrating title pages into the VRAM carveout.
         tracing::info!("unified memory: integrated Radeon, title pages stay in system RAM");
         None
+    } else if is_integrated {
+        // `VICTORY_APU_WC=1`: the title's write-combined memory in RADV's
+        // device-local, host-visible type. On an APU with a small carve-out
+        // that heap is system RAM too (63 GB of GTT on a 128 GB Strix Halo),
+        // but uncached for the GPU, where the host-cached type makes every
+        // GPU access snoop the CPU's caches. The console maps that memory
+        // write-combined as well.
+        let card = card_memory(&memory);
+        tracing::info!(
+            kind = card.map(|c| c.0),
+            room_mb = card.map(|c| c.1 >> 20),
+            "unified memory: integrated Radeon, write-combined title memory in the device-local type (VICTORY_APU_WC=1)"
+        );
+        card
     } else {
         card_memory(&memory)
     };
