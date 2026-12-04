@@ -483,3 +483,41 @@ From `tools/strix/summary.py` (cutscene benchmark unless the name says play/prof
 
 - The scripted camera turn (`VICTORY_BENCH_PAN`, tried at 0.3 and 0.8) did not move the camera in the boat section: unresolved.
 - Last run ended 06:00. The saves were put back from the backup taken before the first run (`local/strix/save-backup/`), so the game resumes where it was left by hand.
+
+## Day session (from 06:50): full quality only
+
+From here every benchmark runs at the settings played by hand: Series X,
+2560x1440 output, the default render scale, ray tracing on. Lowering the
+render size is not counted as an optimisation.
+
+### 06:55: honest baseline
+
+| Series X, 1440p, full quality | avg fps | 1% low | frames > 50 ms |
+|---|---|---|---|
+| as shipped (3 runs) | 25.1 / 26.4 / 26.8 (26.1) | 11.6 | 387 |
+| + the three translator options | 28.2 / 27.8 (28.0) | 12.1 | 294 |
+
+The translator options are worth **+7 % at full quality**, the picture the
+same. That, and the pipelines prepared ahead (stutter), is what made the
+game itself faster overnight; the presets' larger gains came from rendering
+fewer pixels.
+
+### 07:07: the desktop crashed, and why
+
+- GNOME Shell aborted at 07:07:04 with `amdgpu: The CS has been rejected
+  (-12)`, taking the session (and the logged-in desktop) with it, while a
+  benchmark ran.
+- -12 is `ENOMEM`. This APU's BIOS carve-out ("VRAM") is **512 MB**, and the
+  desktop alone holds ~316 MB of it. RADV placed every device-local
+  allocation in VRAM first (spilling to GTT only when full), so the game kept
+  the carve-out full: the compositor's buffers could not get in. The same
+  squeeze is the likely cause of the night's "innocent" GPU resets.
+- **Fixed in xmem's driver patch** (`1c4cb48`, `e45964a`): on a GPU without
+  dedicated VRAM whose carve-out is under 2 GB, device-local memory types and
+  RADV's own VRAM buffers take write-combined GTT (system memory, uncached for
+  the GPU) instead. `RADV_APU_CARVEOUT=1` restores the old placement.
+- Effect: the carve-out stays at the desktop's ~316-320 MB during a run (it
+  reached 460+ MB before); speed unchanged (Series X 26.6, with the options
+  28.1).
+- `bench.sh` now takes the display from the user manager at each run: the
+  queue that outlived the shell had an old X11 cookie.
