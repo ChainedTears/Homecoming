@@ -1040,6 +1040,20 @@ impl State {
         let stand_in = self
             .steer
             .smooth(merged(fallback(&keys), mouse), now, key_steer_ms());
+        // A benchmark run's scripted sticks (`VICTORY_BENCH_PAN`).
+        let stand_in = match victory_core::bench::held_sticks() {
+            Some([lx, ly, rx, ry]) => merged(
+                stand_in,
+                PadState {
+                    left_x: lx,
+                    left_y: ly,
+                    right_x: rx,
+                    right_y: ry,
+                    ..PadState::default()
+                },
+            ),
+            None => stand_in,
+        };
         if one_pad {
             let pad = pads.into_iter().flatten().fold(stand_in, merged);
             self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);

@@ -19,6 +19,12 @@ struct Run {
     frames: Recorder,
     vram_peak: u64,
     ram_peak: u64,
+    /// World detection (`VICTORY_BENCH_WORLD=1`): the draw count at the last
+    /// look, frames since it, and windows in a row above the threshold.
+    draws_at: u64,
+    window: u32,
+    above: u32,
+    first: Option<Instant>,
 }
 
 static RUN: Mutex<Option<Run>> = Mutex::new(None);
@@ -34,7 +40,40 @@ pub(crate) fn due() -> bool {
         return false;
     }
     let time = Duration::from_secs(60 * bench::minutes());
-    with(|r| r.started.is_some_and(|s| s.elapsed() >= time))
+    with(|r| {
+        r.started.is_some_and(|s| s.elapsed() >= time)
+            || (bench::world_gated()
+                && r.started.is_none()
+                && r.first.is_some_and(|f| {
+                    f.elapsed() >= Duration::from_secs(60 * bench::world_timeout_minutes())
+                }))
+    })
+}
+
+/// World detection for a world-gated run: true once the world has been on
+/// screen for the settle time (the figures start then).
+fn world_settled(r: &mut Run) -> bool {
+    if let Some(t) = bench::since_world() {
+        return t.as_secs_f64() >= bench::settle_seconds();
+    }
+    const WINDOW: u32 = 16;
+    r.window += 1;
+    if r.window >= WINDOW {
+        let drawn = crate::draw::drawn();
+        let mean = drawn.saturating_sub(r.draws_at) / u64::from(r.window);
+        let first = r.draws_at == 0;
+        r.draws_at = drawn;
+        r.window = 0;
+        if !first && mean >= bench::world_draws() {
+            r.above += 1;
+            if r.above >= 3 && bench::world_reached() {
+                tracing::info!(mean, "benchmark: the world is on screen");
+            }
+        } else {
+            r.above = 0;
+        }
+    }
+    false
 }
 
 /// A frame was presented; `memory` (video memory and the process's own, in
@@ -45,6 +84,13 @@ pub(crate) fn presented(memory: impl FnOnce() -> (u64, u64)) {
     }
     let now = Instant::now();
     with(|r| {
+        r.first.get_or_insert(now);
+        if bench::world_gated() && r.started.is_none() && !world_settled(r) {
+            return;
+        }
+        if r.started.is_none() {
+            tracing::info!("benchmark: timing starts");
+        }
         r.started.get_or_insert(now);
         if let Some(last) = r.last.replace(now) {
             r.frames.add(now.duration_since(last).as_secs_f64());
@@ -152,6 +198,23 @@ pub(crate) fn finish(shot: Option<ReadBack>) -> ! {
                 "seconds={:.0}\nframes={}\naverage={:.1}\nlow_1pct={:.1}\nlowest={:.1}\nhighest={:.1}\n",
                 s.seconds, s.frames, s.average, s.low_1pct, s.lowest, s.highest
             ));
+            text.push_str(&format!(
+                "p50_ms={:.2}\np95_ms={:.2}\np99_ms={:.2}\nmax_ms={:.1}\nover_50ms={}\nover_100ms={}\nover_2x_median={}\n",
+                s.p50_ms, s.p95_ms, s.p99_ms, s.max_ms, s.over_50ms, s.over_100ms, s.over_2x_median
+            ));
+        }
+        text.push_str(&format!(
+            "world={}\n",
+            if bench::since_world().is_some() { 1 } else { 0 }
+        ));
+        let times: String = r
+            .frames
+            .frames()
+            .iter()
+            .map(|dt| format!("{:.3}\n", dt * 1000.0))
+            .collect();
+        if let Err(e) = std::fs::write(folder.join("frametimes_ms.txt"), times) {
+            tracing::warn!(error = %e, "benchmark: frame times not written");
         }
         let gb = |b: u64| b as f64 / f64::from(1u32 << 30);
         text.push_str(&format!(

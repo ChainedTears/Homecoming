@@ -129,13 +129,17 @@ for kv in "$@"; do case "$kv" in *=*) export "$kv";; esac; done
 bench=
 if [ "$mode" = play ] && [[ ${VICTORY_BENCH:-} =~ ^(rt|nort)$ ]]; then
   bench=$VICTORY_BENCH
+  # VICTORY_BENCH_OWN=1: keep this PC's settings (run.conf and arguments)
+  # instead of PortWatch's; only ray tracing follows rt/nort.
+  if [ "${VICTORY_BENCH_OWN:-0}" != 1 ]; then
   unset VICTORY_FIDELITYFX_FRAMEGEN VICTORY_FSR_HOST VICTORY_UI_PLANE VICTORY_RENDER_SCALE VICTORY_PILLARBOX \
     VICTORY_LOD_SCALE VICTORY_SMALL_CULL VICTORY_VEHICLE_LOD_BIAS VICTORY_QUAD_GUARD VICTORY_BVH_HARDWARE \
     VICTORY_PLACED_COPIED VICTORY_KEEP_GPU_WRITTEN VICTORY_WARM LSFGVK_PROFILE LSFG_PROCESS
   export CONSOLE=series-x VICTORY_FSR_4K=quality VICTORY_OUTPUT=3840x2160 VICTORY_SKIP_BINK=1 VICTORY_PANEL=full
+  fi
   export VICTORY_BVH_BUILDER=$([ "$bench" = rt ] && echo 1 || echo 0)
   export VICTORY_BENCH_MINUTES=${VICTORY_BENCH_MINUTES:-5}
-  benchdir=$root/local/benchmark/$(date +%Y%m%d-%H%M%S)-$bench
+  benchdir=${BENCH_OUT:-$root/local/benchmark/$(date +%Y%m%d-%H%M%S)-$bench}
   mkdir -p "$benchdir"
   export VICTORY_BENCH_DIR=$(win "$benchdir")
   echo "Benchmark (ray tracing $([ "$bench" = rt ] && echo on || echo off)): the game closes itself after $VICTORY_BENCH_MINUTES min of frames. Results: $benchdir"
@@ -304,6 +308,8 @@ if [ -n "$bench" ] && [ -z "$again" ]; then
   "$root/tools/bench-results.sh" "$benchdir" "$bench" "$code" "$root"
   # Back to the user's own settings, unless the run was closed by hand.
   if [ -f "$benchdir/bench_stats.txt" ] || (( code != 0 )); then again=1; fi
+  # VICTORY_BENCH_ONCE=1: an unattended series; never start the game again.
+  if [ "${VICTORY_BENCH_ONCE:-0}" = 1 ]; then again=; fi
 fi
 if [ -n "$again" ]; then
   restart_args=()

@@ -21,13 +21,93 @@ pub fn minutes() -> u64 {
         .unwrap_or(5)
 }
 
+/// `VICTORY_BENCH_WORLD=1`: the run is timed from the world, not from the
+/// first frame. The world is taken to be there once the draws a frame make
+/// stay above `VICTORY_BENCH_WORLD_DRAWS` (2000 without it); the figures then
+/// start `VICTORY_BENCH_SETTLE` seconds later (15 without it), so loading,
+/// menus and the first moments of streaming are left out whatever they take.
+pub fn world_gated() -> bool {
+    std::env::var("VICTORY_BENCH_WORLD").is_ok_and(|v| v.trim() == "1")
+}
+
+/// Draws per frame above which a frame counts as one of the world's.
+pub fn world_draws() -> u64 {
+    std::env::var("VICTORY_BENCH_WORLD_DRAWS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(2000)
+}
+
+/// Seconds between the world appearing and the figures starting.
+pub fn settle_seconds() -> f64 {
+    std::env::var("VICTORY_BENCH_SETTLE")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|s: &f64| (0.0..=600.0).contains(s))
+        .unwrap_or(15.0)
+}
+
+/// Minutes a world-gated run waits for the world before it gives up.
+pub fn world_timeout_minutes() -> u64 {
+    std::env::var("VICTORY_BENCH_WORLD_TIMEOUT")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|m| (1..=60).contains(m))
+        .unwrap_or(8)
+}
+
+static WORLD: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// The world is on screen (set once, by the presenter); true the first time.
+pub fn world_reached() -> bool {
+    WORLD.set(std::time::Instant::now()).is_ok()
+}
+
+/// How long the world has been on screen.
+pub fn since_world() -> Option<std::time::Duration> {
+    WORLD.get().map(std::time::Instant::elapsed)
+}
+
+/// The right stick a benchmark run holds once the world has settled:
+/// `VICTORY_BENCH_PAN=<x>` turns the camera at that stick deflection (-1 to
+/// 1), so a run looks all around instead of at one wall. With
+/// `VICTORY_BENCH_PAN_FLIP=<seconds>` it turns the other way every so often.
+/// `[left_x, left_y, right_x, right_y]`, `None` when nothing is held.
+pub fn held_sticks() -> Option<[f32; 4]> {
+    if !running() {
+        return None;
+    }
+    static PAN: std::sync::OnceLock<Option<(f32, f64)>> = std::sync::OnceLock::new();
+    let (x, flip) = (*PAN.get_or_init(|| {
+        let x: f32 = std::env::var("VICTORY_BENCH_PAN").ok()?.trim().parse().ok()?;
+        let flip = std::env::var("VICTORY_BENCH_PAN_FLIP")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0.0);
+        Some((x.clamp(-1.0, 1.0), flip))
+    }))?;
+    let t = since_world()?.as_secs_f64();
+    if t < settle_seconds() * 0.5 {
+        return None;
+    }
+    let sign = if flip > 0.0 && ((t / flip) as u64) % 2 == 1 { -1.0 } else { 1.0 };
+    Some([0.0, 0.0, x * sign, 0.0])
+}
+
 /// The seconds from the title's first look at the input in which a benchmark
 /// run presses Enter, to get past the start screens.
 const ENTER_SECONDS: std::ops::Range<f64> = 5.0..65.0;
 
 /// Whether Enter is down at `seconds`: briefly, once a second.
 fn enter_down(seconds: f64) -> bool {
-    ENTER_SECONDS.contains(&seconds) && seconds.fract() < 0.15
+    // A world-gated run keeps pressing until the world is there (a slow
+    // load), up to its timeout.
+    let end = if world_gated() {
+        (world_timeout_minutes() * 60) as f64
+    } else {
+        ENTER_SECONDS.end
+    };
+    (ENTER_SECONDS.start..end).contains(&seconds) && seconds.fract() < 0.15
 }
 
 static FIRST_RUN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -41,6 +121,7 @@ pub fn set_first_run() {
 pub fn presses_enter() -> bool {
     static SINCE: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     (running() || FIRST_RUN.load(std::sync::atomic::Ordering::Relaxed))
+        && !(world_gated() && WORLD.get().is_some())
         && enter_down(
             SINCE
                 .get_or_init(std::time::Instant::now)
@@ -66,6 +147,16 @@ pub struct Summary {
     /// The slowest and quickest whole second.
     pub lowest: f64,
     pub highest: f64,
+    /// Frame times in milliseconds: median, 95th and 99th percentile, worst.
+    pub p50_ms: f64,
+    pub p95_ms: f64,
+    pub p99_ms: f64,
+    pub max_ms: f64,
+    /// Frames slower than 50 ms and 100 ms (hitches), and slower than twice
+    /// the median (stutters, relative to the run's own pace).
+    pub over_50ms: usize,
+    pub over_100ms: usize,
+    pub over_2x_median: usize,
 }
 
 impl Recorder {
@@ -79,7 +170,10 @@ impl Recorder {
         let total: f64 = self.frames.iter().sum();
         // (A 2 minute run's frames add up to just under 2 minutes: the last
         // one is not among them.)
-        let skip = if total >= 2.0 * SKIPPED_SECONDS - 10.0 {
+        let skip = if world_gated() {
+            // Only frames after the world settled were recorded.
+            0.0
+        } else if total >= 2.0 * SKIPPED_SECONDS - 10.0 {
             SKIPPED_SECONDS
         } else {
             0.0
@@ -110,6 +204,8 @@ impl Recorder {
         if highest == 0.0 {
             (lowest, highest) = (average, average);
         }
+        let at = |q: f64| sorted[((sorted.len() as f64 * q) as usize).min(sorted.len() - 1)] * 1000.0;
+        let median = at(0.5);
         Some(Summary {
             seconds,
             frames: frames.len(),
@@ -117,7 +213,19 @@ impl Recorder {
             low_1pct: 1.0 / slow,
             lowest,
             highest,
+            p50_ms: median,
+            p95_ms: at(0.95),
+            p99_ms: at(0.99),
+            max_ms: sorted[sorted.len() - 1] * 1000.0,
+            over_50ms: frames.iter().filter(|&&dt| dt > 0.050).count(),
+            over_100ms: frames.iter().filter(|&&dt| dt > 0.100).count(),
+            over_2x_median: frames.iter().filter(|&&dt| dt * 1000.0 > 2.0 * median).count(),
         })
+    }
+
+    /// Every frame time recorded, in seconds.
+    pub fn frames(&self) -> &[f64] {
+        &self.frames
     }
 }
 
