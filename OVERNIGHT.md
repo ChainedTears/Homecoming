@@ -645,3 +645,12 @@ measured 29.0 fps (28.1, 29.0 so far).
   `select(g, a, b)`; the selects between become dead. Exact; the random
   program check runs it, plus two tests of its own.
 - First run (all shaders compiled again): 27.9 fps, picture the same.
+
+### 10:15: wide loads and NGG culling
+
+- `VICTORY_SHADER_OPT=127` (console loads read four dwords a call): 28.1
+  (first run, translating) and 28.6 vs 28.6 reference: nothing, as upstream
+  found on an RX 7900 XTX.
+- `RADV_PERFTEST=nggc` (RADV's NGG culling, off by default on RDNA 3):
+  27.3 (first run, compiling) and 28.7: nothing.
+- (The queue was paused 10:15-11:42 for other work on the machine.)
