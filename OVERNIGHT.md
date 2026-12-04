@@ -14,12 +14,12 @@ every run; gameplay = 3 minutes of the boat section that follows):
 
 | Setting | avg fps | 1% low | frames > 50 ms (3 min) | Output |
 |---|---|---|---|---|
-| Series X default (what you played) | 25.1 / 26.4 | 10.7 / 12.3 | 491 / 345 | 2560x1440 |
+| Series X default (what you played) | 26.1 (3 runs) | 11.6 | 387 | 2560x1440 |
 | **`strix` preset** | **37.9** (4 runs) | 16.5 | 137 | 1920x1080 |
 | **`strix-1440` preset** | **35.0** (2 runs) | 15.1 | 185 | 2560x1440 |
 | `strix` preset, gameplay (boat) | 37.7 | 20.6 | 51 | 1920x1080 |
 
-- **+47 % over what you played** (37.9 vs 25.75 fps), with ray tracing still on. Choose
+- **+45 % over what you played** (37.9 vs 26.1 fps), with ray tracing still on. Choose
   `strix` or `strix-1440` in the F1 menu (first start prepares pipelines for
   about five minutes, once).
 - **Why it stuttered when you played:** about 33,600 pipelines were met for
@@ -422,3 +422,64 @@ tracing structures, culling, simulation passes).
 - `wsrv-rt-2` ended in a GPU reset: **2 of the 9 runs with the patched
   wineserver reset, against about 4 of 76 without it.** Too few to be sure,
   but enough to keep `./setup.sh proton-wineserver` opt-in.
+
+## Appendix: every run, grouped by configuration
+
+From `tools/strix/summary.py` (cutscene benchmark unless the name says play/prof; "prof" runs carry GPU profiling overhead; first runs after a driver or translation change include compiling). Configurations ending in S are Series S, P... are on the `strix` preset, q-... on `strix-1440`.
+
+| Configuration | runs | avg fps (mean ± spread) | 1% low | p95 ms | frames > 50 ms | failed |
+|---|---|---|---|---|---|---|
+| base-rt | 3 | 26.1 ± 0.7 | 11.6 | 58.3 | 387 |  |
+| wsrv-rt | 2 | 26.4 ± 0.1 | 12.1 | 55.5 | 334 | 1 |
+| seriess | 4 | 35.4 ± 0.2 | 16.0 | 39.2 | 145 |  |
+| apuwcS | 2 | 35.5 ± 0.1 | 16.4 | 39.0 | 135 |  |
+| xrs05 | 2 | 32.9 ± 0.0 | 14.3 | 45.0 | 205 |  |
+| uswcS | 2 | 35.2 ± 0.4 | 15.8 | 39.3 | 149 |  |
+| uswcX | 1 | 26.4 | 9.9 | 61.5 | 386 |  |
+| playS | 1 | 35.2 | 19.8 | 30.2 | 68 |  |
+| cs32S | 2 | 33.5 ± 2.2 | 15.8 | 39.4 | 146 |  |
+| ps32S | 2 | 32.5 ± 1.7 | 15.4 | 40.5 | 154 |  |
+| clusterS | 3 | 36.0 ± 0.2 | 16.3 | 38.2 | 130 |  |
+| nortS | 1 | 43.3 | 19.4 | 31.2 | 92 |  |
+| xrs06 | 1 | 29.8 | 13.2 | 49.5 | 253 |  |
+| bvhlookS | 1 | 35.5 | 16.0 | 39.1 | 147 |  |
+| wsrvS | 3 | 36.0 ± 0.5 | 16.7 | 38.3 | 130 |  |
+| recplaces1 | 2 | 36.5 ± 0.3 | 16.4 | 38.1 | 136 |  |
+| recplaces2 | 1 | 35.7 | 16.3 | 38.6 | 141 |  |
+| recranges | 1 | 36.5 | 16.6 | 37.5 | 120 |  |
+| combo | 2 | 37.8 ± 0.1 | 16.8 | 36.7 | 129 |  |
+| presetStrix | 4 | 37.9 ± 0.6 | 16.5 | 36.9 | 137 | 1 |
+| presetStrix1440 | 2 | 35.0 ± 0.2 | 15.1 | 42.3 | 184 |  |
+| playStrix | 1 | 37.7 | 20.6 | 28.2 | 51 |  |
+| profStrix | 1 | 22.9 | 9.6 | 66.1 | 1288 |  |
+| profSeriesS | 1 | 22.0 | 9.3 | 68.1 | 1512 |  |
+| PwsrvS | 3 | 37.6 ± 0.3 | 16.7 | 37.1 | 125 | 1 |
+| Pccd0S | 2 | 38.0 ± 0.7 | 16.9 | 36.7 | 126 |  |
+| PlatefenceS | 1 | 38.2 | 17.3 | 35.7 | 126 |  |
+| PpartsoneS | 1 | 38.2 | 17.2 | 36.0 | 121 |  |
+| PkeephostS | 1 | 37.8 | 16.4 | 36.3 | 145 |  |
+| Ppages0S | 1 | 38.0 | 17.5 | 35.9 | 115 |  |
+| PnativegfxS | 1 | 37.5 | 16.9 | 36.5 | 130 |  |
+| PpaneloffS | 1 | 37.3 | 16.6 | 37.3 | 135 |  |
+| PvkrecycleS | 2 | 38.0 ± 0.6 | 16.9 | 36.6 | 122 |  |
+| PvksinglequeueS | 1 | 34.9 | 17.5 | 40.9 | 109 |  |
+| PvkskipclearS | 1 | 38.1 | 17.0 | 36.2 | 130 |  |
+| Pcap30S | 1 | 29.5 | 16.7 | 35.9 | 90 |  |
+| q-shadow1024 | 1 | 35.4 | 15.2 | 42.5 | 194 |  |
+| q-cascades2 | 1 | 34.3 | 14.1 | 43.2 | 185 |  |
+| q-lowvol | 1 | 34.5 | 14.2 | 41.9 | 178 |  |
+| q-volq1 | 1 | 34.4 | 14.7 | 44.0 | 224 |  |
+| q-tree1 | 1 | 34.3 | 14.7 | 43.6 | 184 |  |
+| q-grass0 | 1 | 34.4 | 14.8 | 42.9 | 196 |  |
+| q-shextra0 | 1 | 34.5 | 15.1 | 42.3 | 193 |  |
+| q-tesslow | 1 | 34.5 | 14.8 | 42.1 | 183 |  |
+| q-nort | 1 | 42.4 | 17.7 | 33.5 | 113 |  |
+| nort | 1 | 31.6 | 13.9 | 44.0 | 200 |  |
+| playS-pan8 | 1 | 35.6 | 20.2 | 29.9 | 58 |  |
+| uswc2S | 0 | - | - | - | - | 2 |
+| explore-long | 0 | - | - | - | - | 1 |
+| uniformS | 0 | - | - | - | - | 1 |
+| sopt191S | 0 | - | - | - | - | 1 |
+
+- The scripted camera turn (`VICTORY_BENCH_PAN`, tried at 0.3 and 0.8) did not move the camera in the boat section: unresolved.
+- Last run ended 06:00. The saves were put back from the backup taken before the first run (`local/strix/save-backup/`), so the game resumes where it was left by hand.
