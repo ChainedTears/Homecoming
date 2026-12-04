@@ -30,6 +30,8 @@ kept in this repository's history.
   [Wine](https://www.winehq.org) and [Proton](https://github.com/ValveSoftware/Proton),
   each under its own licence; Homecoming's changes to them are in `patches/`.
 
+Some of Homecoming's own work was done with the help of AI coding assistants.
+
 ## Everyone in the history
 
 Every author of a commit in this repository, by number of commits, as

@@ -68,8 +68,6 @@ The changes to Mesa, vkd3d-proton and Wine are in `patches/`.
   `tools/patch.sh <name>`.
 - `patches/mesa-native-cs.patch` is the experimental native compute path. It
   applies on top of `patches/mesa.patch`, and `setup.sh` does not apply it.
-- Following Mesa's contribution policy, AI tools do not submit these changes
-  to Mesa.
 
 ## Repacks and third-party distributions
 
