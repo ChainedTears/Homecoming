@@ -1609,6 +1609,63 @@ mod tests {
     }
 
     #[test]
+    fn a_value_read_only_under_its_guard_skips_the_guarded_writes() {
+        let Kit {
+            mut m,
+            b,
+            reads,
+            writes,
+            ..
+        } = kit();
+        let (one, two) = (m.i32(1), m.i32(2));
+        let x = m.call(b, reads, vec![one, one]);
+        let old = m.call(b, reads, vec![two, two]);
+        let g = m.cmp(b, pred::IULT, x, old);
+        // r = g ? x + 1 : old; r = g ? r * 2 : old; then only the last r.
+        let a = m.bin(b, Bin::Add, x, one);
+        let r1 = m.select(b, g, a, old);
+        let d = m.bin(b, Bin::Mul, r1, two);
+        let r2 = m.select(b, g, d, old);
+        m.call(b, writes, vec![one, r2]);
+        m.terminate(b, Term::Ret);
+        m.optimise(GUARDS | DEAD);
+        let V::Inst(di) = d else { unreachable!() };
+        assert!(
+            matches!(m.insts[di as usize].op, Op::Bin(Bin::Mul, v, _) if v == a),
+            "the product reads the sum, not the select"
+        );
+        assert_eq!(body(&m, b), 7, "the select between is gone");
+        m.write();
+    }
+
+    #[test]
+    fn a_value_also_read_outside_its_guard_keeps_the_select() {
+        let Kit {
+            mut m,
+            b,
+            reads,
+            writes,
+            ..
+        } = kit();
+        let (one, two) = (m.i32(1), m.i32(2));
+        let x = m.call(b, reads, vec![one, one]);
+        let old = m.call(b, reads, vec![two, two]);
+        let g = m.cmp(b, pred::IULT, x, old);
+        let a = m.bin(b, Bin::Add, x, one);
+        let r1 = m.select(b, g, a, old);
+        let d = m.bin(b, Bin::Mul, r1, two);
+        let r2 = m.select(b, g, d, old);
+        m.call(b, writes, vec![one, r2]);
+        // The product is stored in every lane too.
+        m.call(b, writes, vec![two, d]);
+        m.terminate(b, Term::Ret);
+        m.optimise(GUARDS | DEAD);
+        let V::Inst(di) = d else { unreachable!() };
+        assert!(matches!(m.insts[di as usize].op, Op::Bin(Bin::Mul, v, _) if v == r1));
+        m.write();
+    }
+
+    #[test]
     fn constants_and_identities_fold() {
         let Kit {
             mut m,
