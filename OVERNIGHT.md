@@ -38,6 +38,32 @@ every run; gameplay = 3 minutes of the boat section that follows):
 - Everything is on https://github.com/ChainedTears/VIctory-xmem (branch
   `strix-halo`); `docs/STRIX-HALO.md` is the short version.
 
+## Summary of the day session (2026-12-04, full quality only)
+
+Series X profile, 2560x1440 output, default render scale, ray tracing on:
+
+| | avg fps | |
+|---|---|---|
+| as shipped | 26.2 (4 runs) | |
+| **+ the three translator switches** | **28.7** (9 runs) | +9.7 %; upstream PR lobomfz/VIctory-xmem#518 makes them the default |
+
+- **Desktop crash fixed** (the 512 MB carve-out running out logged the
+  session out): upstream PR lobomfz/VIctory-xmem#483.
+- **Measured and within noise:** async compute (works, but the title's
+  compute and graphics wait on each other ~13 times a frame), half the
+  barriers (`VICTORY_TESTED_DEPTH_READ`), wide loads, NGG culling, the GUARDS
+  clean-up pass (6 % fewer SPIR-V instructions, ACO already folded them),
+  REUSE off, the driver's loop hoisting off.
+- **What the GPU time is:** shader execution. A third of the translated
+  compute and pixel programs run out of scalar registers; the costliest spend
+  ~16 % of their instructions on spill traffic, holding descriptors, record
+  lookups and title constants loaded far from their use. The most concrete
+  lead left (14:30 below).
+- **Slow scenes you saw (under 10 fps under the trees)** are not in the
+  benchmark: the only save on disk is the mission start. Benchmark runs now
+  keep any save made between runs (`save-backup/kept-*.tar.gz`);
+  `BENCH_SAVE=<name>` benchmarks from it.
+
 ## The machine
 
 | Part | |
