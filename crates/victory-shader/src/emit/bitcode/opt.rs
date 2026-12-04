@@ -28,6 +28,13 @@
 //!   cannot tell which).
 //! - [`DOM_LOADS`] extends this to raw SRV loads across dominated blocks when
 //!   every path from the first load is free of writes and barriers.
+//! - [`GUARDS`]: the lowering writes each register under a lane guard as
+//!   `select(g, new, old)`, and the next instruction under the same guard
+//!   reads that select. Where a value is only ever used in the lanes where
+//!   `g` holds (as the new value of a `select(g, ..)` of its block, or by
+//!   arithmetic of its block that is), its operands `select(g, a, b)` are
+//!   `a`: in every lane where the value counts they are. The selects
+//!   between are then dead.
 //!
 //! Which passes run is `emit::shader_opt()` (`VICTORY_SHADER_OPT`), part of
 //! the translation and so of the shader cache's key.
@@ -65,12 +72,17 @@ pub(crate) const WIDE: u32 = 64;
 /// Reuse raw SRV loads across blocks dominated by the original load, while
 /// every path preserves its memory. Opt in until replay timings are available.
 pub(crate) const DOM_LOADS: u32 = 128;
+/// A value read only where a guard holds (an operand of guarded writes
+/// under that guard, alone or through arithmetic) reads the written value of
+/// a guarded write under the same guard, not the select between it and the
+/// old one. Opt in until measured in game.
+pub(crate) const GUARDS: u32 = 256;
 /// The passes over the module.
-pub(crate) const MODULE: u32 = DEAD | FOLD | REUSE | FACTS | LOADS | DOM_LOADS;
+pub(crate) const MODULE: u32 = DEAD | FOLD | REUSE | FACTS | LOADS | DOM_LOADS | GUARDS;
 /// Every pass.
 pub(crate) const ALL: u32 = MODULE | FIRST | WIDE;
 /// The established passes. WIDE and DOM_LOADS can be compared separately.
-pub(crate) const DEFAULT: u32 = ALL & !(WIDE | DOM_LOADS);
+pub(crate) const DEFAULT: u32 = ALL & !(WIDE | DOM_LOADS | GUARDS);
 
 /// What the instructions a module writes use, of the features a shader
 /// declares by flag (the validator's "flags must match usage").
@@ -247,9 +259,125 @@ impl Module {
                 }
             }
         }
+        if passes & GUARDS != 0 && self.guards() && passes & FOLD != 0 {
+            self.merge(passes);
+        }
         if passes & DEAD != 0 {
             self.drop_dead();
         }
+    }
+
+    /// [`GUARDS`]. Returns whether an operand changed.
+    fn guards(&mut self) -> bool {
+        let effects = self.effects();
+        let reached = self.reached();
+        let n = self.insts.len();
+        // Per instruction: its block, and whether something other than an
+        // instruction of a block body reads it (a join, a branch).
+        let mut block_of = vec![usize::MAX; n];
+        let mut pinned = vec![false; n];
+        let mut users: Vec<Vec<u32>> = vec![Vec::new(); n];
+        for (b, blk) in self.blocks.iter().enumerate() {
+            if !reached[b] {
+                continue;
+            }
+            for &i in &blk.body {
+                block_of[i as usize] = b;
+            }
+            for &p in &blk.phis {
+                for_each_operand(&self.insts[p as usize].op, |v| {
+                    if let V::Inst(x) = v {
+                        pinned[x as usize] = true;
+                    }
+                });
+            }
+            if let Some(Term::CondBr(V::Inst(x), ..)) = blk.term {
+                pinned[x as usize] = true;
+            }
+        }
+        for blk in self.blocks.iter().enumerate().filter(|(b, _)| reached[*b]).map(|(_, b)| b) {
+            for &i in &blk.body {
+                for_each_operand(&self.insts[i as usize].op, |v| {
+                    if let V::Inst(x) = v {
+                        users[x as usize].push(i);
+                    }
+                });
+            }
+        }
+        // The guard each instruction counts under, from the last of a block
+        // to the first (its readers in the block come after it).
+        let mut under: Vec<Option<V>> = vec![None; n];
+        let mut changed = false;
+        for b in 0..self.blocks.len() {
+            if !reached[b] {
+                continue;
+            }
+            let body = self.blocks[b].body.clone();
+            for &i in body.iter().rev() {
+                let iu = i as usize;
+                if pinned[iu] || users[iu].is_empty() || self.class(&effects, i) != Effect::Pure {
+                    continue;
+                }
+                let mut guard: Option<V> = None;
+                let mut ok = true;
+                for &u in &users[iu] {
+                    let g = if block_of[u as usize] != b {
+                        None
+                    } else {
+                        match self.insts[u as usize].op {
+                            Op::Select(c, t, f) if t == V::Inst(i) && c != t && f != t => Some(c),
+                            _ => under[u as usize],
+                        }
+                    };
+                    match (g, guard) {
+                        (Some(g), None) => guard = Some(g),
+                        (Some(g), Some(h)) if g == h => {}
+                        _ => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if !ok {
+                    continue;
+                }
+                let Some(g) = guard else { continue };
+                under[iu] = Some(g);
+                let insts = &self.insts;
+                let mut op = insts[iu].op.clone();
+                let mut moved = false;
+                let mut read = Vec::new();
+                map_operands(&mut op, |mut v| {
+                    while let V::Inst(x) = v
+                        && let Op::Select(c, a, _) = insts[x as usize].op
+                        && c == g
+                        && v != g
+                    {
+                        // The written value now has this reader too: not if
+                        // it was already taken to count under another guard.
+                        if let V::Inst(y) = a
+                            && under[y as usize].is_some_and(|h| h != g)
+                        {
+                            break;
+                        }
+                        v = a;
+                        moved = true;
+                    }
+                    if let V::Inst(y) = v {
+                        read.push(y);
+                    }
+                    v
+                });
+                for y in read {
+                    users[y as usize].push(i);
+                }
+                if moved {
+                    self.insts[iu].op = op;
+                    changed = true;
+                }
+            }
+        }
+        changed
     }
 
     /// Per function: what a call of it does.
@@ -2426,6 +2554,8 @@ mod tests {
                 LOADS,
                 FOLD | FACTS,
                 FOLD | REUSE | DEAD,
+                GUARDS | DEAD,
+                GUARDS | FOLD | DEAD,
                 ALL,
             ] {
                 let mut m = random_program(seed);
