@@ -22,7 +22,20 @@ if ! wpctl status 2>/dev/null | grep -q 'Victory-Mute'; then
 fi
 export PULSE_SINK=victory_mute
 
-pkill -f '[v]ictory.exe' 2>/dev/null && sleep 3
+# Nothing of an earlier run may still be there: run.sh refuses to start
+# while a game scope is active.
+cleanup() {
+  pkill -f '[v]ictory.exe' 2>/dev/null
+  for u in $(systemctl --user list-units --type=scope --no-legend --plain 'um-*' 2>/dev/null | awk '{print $1}'); do
+    timeout 10 systemctl --user stop "$u" 2>/dev/null || systemctl --user kill --signal=SIGKILL "$u" 2>/dev/null
+  done
+  for _ in $(seq 30); do
+    systemctl --user list-units --type=scope --no-legend --plain 'um-*' 2>/dev/null | grep -q . || break
+    sleep 1
+  done
+  rm -f "$root/local/restart"
+}
+cleanup
 # Settings also go into the environment: some (PATCHED_WINESERVER, RADV_*,
 # VKD3D_*) are read before run.sh looks at its arguments.
 for kv in "$@"; do case "$kv" in *=*) export "$kv";; esac; done
@@ -45,7 +58,7 @@ BENCH_OUT=$out "${pin[@]}" timeout -k 20s $(( ${BENCH_MIN:-3} * 60 + 900 ))s \
   VICTORY_BENCH_SETTLE=${BENCH_SETTLE:-15} VICTORY_BENCH_PAN=${BENCH_PAN:-0} \
   VICTORY_BENCH_PAN_FLIP=${BENCH_FLIP:-20} VICTORY_SKIP_BINK=1 "$@" > "$out/run.log" 2>&1
 code=$?
-pkill -f '[v]ictory.exe' 2>/dev/null
+cleanup
 elapsed=$(( $(date +%s) - start ))
 ln -sf run.log "$out/game.log"
 

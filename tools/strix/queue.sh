@@ -21,6 +21,10 @@ while :; do
     continue
   fi
   echo "== ${words[0]} $(date +%T)"
+  start=$(date +%s)
   env ${BENCH_ENV:-} "$root/tools/strix/bench.sh" "${words[@]}"
+  # Three runs in a row that end at once: something is wrong; stop.
+  if (( $(date +%s) - start < 60 )); then fails=$(( ${fails:-0} + 1 )); else fails=0; fi
+  if (( fails >= 3 )); then echo "== three runs failed at once; stopping $(date +%T)"; exit 1; fi
 done
 echo "== queue empty $(date +%T)"

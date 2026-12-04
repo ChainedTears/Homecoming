@@ -308,9 +308,12 @@ if [ -n "$bench" ] && [ -z "$again" ]; then
   "$root/tools/bench-results.sh" "$benchdir" "$bench" "$code" "$root"
   # Back to the user's own settings, unless the run was closed by hand.
   if [ -f "$benchdir/bench_stats.txt" ] || (( code != 0 )); then again=1; fi
-  # VICTORY_BENCH_ONCE=1: an unattended series; never start the game again.
-  if [ "${VICTORY_BENCH_ONCE:-0}" = 1 ]; then again=; fi
+
 fi
+# VICTORY_BENCH_ONCE=1: an unattended series; never start the game again
+# (neither for the benchmark nor for a first run's restart request: the
+# next run prepares what was learned).
+if [ -n "$bench" ] && [ "${VICTORY_BENCH_ONCE:-0}" = 1 ]; then again=; fi
 if [ -n "$again" ]; then
   restart_args=()
   for kv in "$@"; do case "$kv" in VICTORY_BENCH=*|VICTORY_BENCH_MINUTES=*) ;; *) restart_args+=("$kv");; esac; done
