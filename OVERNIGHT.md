@@ -27,8 +27,8 @@ every run; gameplay = 3 minutes of the boat section that follows):
   second each). They are all prepared ahead of time now.
 - What helped: the render size (Series S profile, or half render scale), and
   three translator options (+6.5 %, same picture). What did not: CPU
-  pinning, wave32, the APU memory type, the patched wineserver (at most
-  +1 %), five engine switches. Two experimental translator options hang the
+  pinning, wave32, the APU memory type, five engine switches; the patched
+  wineserver gives no average gain but ~10 % fewer frames over 50 ms. Two experimental translator options hang the
   GPU.
 - **Biggest lead left:** xmem runs all GPU work on one queue; the console
   overlaps its compute queue with graphics. Details at "03:40" below.
@@ -362,3 +362,14 @@ All within the preset's own spread: none is worth a default here.
   version carries an `-x86_64` suffix that Valve's tag does not; fixed): it
   builds in about 25 s, and env.sh picks the server up (and drops it with
   `VICTORY_WINE_VIEW_TREE=0`).
+
+### 04:20: patched wineserver on the strix preset
+
+| | avg fps (3 runs) | mean frames > 50 ms |
+|---|---|---|
+| `strix` preset | 37.3 / 38.3 / 38.6 (38.1) | 140 |
+| `strix` + patched wineserver | 37.5 / 38.0 / 37.4 (37.6) | 125 |
+
+No gain on average; about 10 % fewer frames over 50 ms in all three runs. A
+mild smoothness option, not a speed one, on this GPU-bound benchmark. The
+setup step stays opt-in (`./setup.sh proton-wineserver`).
