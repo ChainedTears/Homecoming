@@ -583,3 +583,17 @@ measured 29.0 fps (28.1, 29.0 so far).
 - Reference so far at full quality with the translator options and the fixed
   driver: 28.1, 29.0, 29.2 fps (cutscene); gameplay 30.1 vs 28.9 without the
   options.
+
+### 09:10: async compute runs, picture correct
+
+- Two more fixes: the completion wait returned at once for a count whose
+  signal was still being sent (`image publication fence incomplete`; it also
+  broke the default path for one build, caught by a reference run failing
+  the same way), and memory-value waits no longer make the other queue's
+  work wait on the card when the value is already met in memory (it is
+  written there only after the work that wrote it landed).
+- `asyncX-6`: a full 3-minute benchmark with the title's compute work on its
+  own queue (about 9 compute and 9 direct submissions a frame): **28.6 fps**,
+  against 28.1 / 29.0 / 29.2 on one queue: no gain yet. The final frame and
+  the screenshots every 20 s match a one-queue run: no corruption.
+- Measuring the refined waits now, against reference runs interleaved.
