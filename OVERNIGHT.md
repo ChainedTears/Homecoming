@@ -7,6 +7,36 @@ machine only.
 **No game files, game code, screenshots, captures or game-derived data are in
 this repository.** Benchmark screenshots and logs stay on the local machine.
 
+## Summary (for the morning)
+
+**Where it ended up** (3-minute cutscene benchmark from your save, same frames
+every run; gameplay = 3 minutes of the boat section that follows):
+
+| Setting | avg fps | 1% low | frames > 50 ms (3 min) | Output |
+|---|---|---|---|---|
+| Series X default (what you played) | 25.1 / 26.4 | 10.7 / 12.3 | 491 / 345 | 2560x1440 |
+| **`strix` preset** | **38.1** (3 runs) | 16.4 | 140 | 1920x1080 |
+| **`strix-1440` preset** | **34.8** | 14.4 | 186 | 2560x1440 |
+| `strix` preset, gameplay (boat) | 37.7 | 20.6 | 51 | 1920x1080 |
+
+- **About +50 % over what you played**, with ray tracing still on. Choose
+  `strix` or `strix-1440` in the F1 menu (first start prepares pipelines for
+  about five minutes, once).
+- **Why it stuttered when you played:** about 33,600 pipelines were met for
+  the first time during your session and compiled on the spot (up to half a
+  second each). They are all prepared ahead of time now.
+- What helped: the render size (Series S profile, or half render scale), and
+  three translator options (+6.5 %, same picture). What did not: CPU
+  pinning, wave32, the APU memory type, the patched wineserver (at most
+  +1 %), five engine switches. Two experimental translator options hang the
+  GPU.
+- **Biggest lead left:** xmem runs all GPU work on one queue; the console
+  overlaps its compute queue with graphics. Details at "03:40" below.
+- **To check:** about one run in twelve ended in a GPU reset. A kernel log
+  would say which context hung: `sudo journalctl -k | grep -i amdgpu`.
+- Everything is on https://github.com/ChainedTears/VIctory-xmem (branch
+  `strix-halo`); `docs/STRIX-HALO.md` is the short version.
+
 ## The machine
 
 | Part | |
