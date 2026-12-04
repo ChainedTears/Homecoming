@@ -123,3 +123,21 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
     (`deps/mesa-inst-apu`, `VICTORY_MESA=`): 35.6 vs 35.4. Same 144 MB.
   - Next: `VICTORY_APU_WC=2`, every pool uncached, to settle whether snooping
     costs the GPU anything at all.
+
+### 00:35: the APU memory type is not the limit
+
+- Every title pool uncached (`VICTORY_APU_WC=2`) crashed the game before the
+  world (an access violation in the title): not viable. With the narrower
+  variants changing nothing measurable, the GPU's snooping of host-cached
+  memory is not what holds this machine back. The driver source change is
+  reverted; the experimental build stays aside in `deps/mesa-inst-apu`.
+- Series X on that experimental driver (`uswcX-1`, the first run on a cold
+  driver cache): 26.4 fps vs 25.1, within what a cold cache and run order
+  allow.
+- Open lead: whether the game's render targets keep the GPU's colour
+  compression (DCC) when xmem places them in title memory. On a
+  bandwidth-limited GPU that matters; it needs a closer read of xmem's
+  resource placement.
+- Queued: wave32 for compute and pixel shaders (`RADV_PERFTEST`), a larger
+  driver shader cache (it sits at its 1 GB default limit), and the cost of
+  each quality setting at Series X / render scale 0.5.
