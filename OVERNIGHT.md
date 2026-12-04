@@ -315,3 +315,20 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
 - Series X default, second run: 26.4 fps (first 25.1). Series X runs vary more
   than Series S runs (whose spread is about ±0.3), so the patched wineserver's
   26.3 on Series X was within noise.
+
+### 03:55: engine switches on top of the strix preset
+
+| Switch (with `VICTORY_PRESET=strix`) | avg fps | 1% low | frames > 50 ms |
+|---|---|---|---|
+| none (reference, 2 runs) | 37.3 / 38.3 | 15.8 / 16.6 | 144 / 141 |
+| `VICTORY_LATE_FENCE=1` | 38.2 | 17.3 | 126 |
+| `VICTORY_PARTS_ONE_CALL=1` | 38.2 | 17.2 | 121 |
+| `VICTORY_KEEP_HOST_BUFFERS=1` | 37.8 | 16.4 | 145 |
+| CPU pinned to one CCD (2 runs) | 37.3 / 38.6 | 16.5 / 17.3 | 142 / 111 |
+
+All within the preset's own spread: none is worth a default here.
+
+- `./setup.sh proton-wineserver` tested end to end in a scratch copy (Proton's
+  version carries an `-x86_64` suffix that Valve's tag does not; fixed): it
+  builds in about 25 s, and env.sh picks the server up (and drops it with
+  `VICTORY_WINE_VIEW_TREE=0`).
