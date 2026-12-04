@@ -15,8 +15,8 @@ every run; gameplay = 3 minutes of the boat section that follows):
 | Setting | avg fps | 1% low | frames > 50 ms (3 min) | Output |
 |---|---|---|---|---|
 | Series X default (what you played) | 25.1 / 26.4 | 10.7 / 12.3 | 491 / 345 | 2560x1440 |
-| **`strix` preset** | **38.1** (3 runs) | 16.4 | 140 | 1920x1080 |
-| **`strix-1440` preset** | **34.8** | 14.4 | 186 | 2560x1440 |
+| **`strix` preset** | **37.9** (4 runs) | 16.5 | 137 | 1920x1080 |
+| **`strix-1440` preset** | **35.0** (2 runs) | 15.1 | 185 | 2560x1440 |
 | `strix` preset, gameplay (boat) | 37.7 | 20.6 | 51 | 1920x1080 |
 
 - **About +50 % over what you played**, with ray tracing still on. Choose
@@ -26,7 +26,8 @@ every run; gameplay = 3 minutes of the boat section that follows):
   the first time during your session and compiled on the spot (up to half a
   second each). They are all prepared ahead of time now.
 - What helped: the render size (Series S profile, or half render scale), and
-  three translator options (+6.5 %, same picture). What did not: CPU
+  three translator options (+6.5 %, same picture). Lowering shadows,
+  volumetrics, trees, grass or tessellation buys nothing here. What did not: CPU
   pinning, wave32, the APU memory type, five engine switches; the patched
   wineserver gives no average gain but ~10 % fewer frames over 50 ms. Two experimental translator options hang the
   GPU.
