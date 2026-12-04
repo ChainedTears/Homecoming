@@ -562,3 +562,24 @@ own, as the console has. `VICTORY_ASYNC_COMPUTE=1` (off by default):
 
 Also: with the translator options on the fixed driver, a full-quality run
 measured 29.0 fps (28.1, 29.0 so far).
+
+### 08:20 – 08:55: getting async compute to run
+
+- First runs: the game's watchdog ended it ~52 s in. With the compute queue
+  made but compute lists kept on the direct queue
+  (`VICTORY_ASYNC_COMPUTE_LISTS=0`) it ran: the compute lists were the cause.
+- xmem's stall watch had printed every thread's stack; symbolised against the
+  build's PDB (`llvm-symbolizer`), every list-translating thread waited on
+  a descriptor slot lock (`HostHeap::mirror`) held by two threads inside
+  `image_fence::before`, which waited for the **direct** fence to reach a
+  submission count a compute submission had taken. Fixed: it waits for what
+  has run on both queues.
+- Next: `a host command list did not reset (E_INVALIDARG)` 60 s in. xmem
+  makes command allocators anew every minute, always of the direct type;
+  a compute list cannot reset with one. Fixed: refreshed allocators keep
+  their list's type.
+- With both fixed, the compute queue carries work: about 8 compute and 10
+  direct submissions a second during loading.
+- Reference so far at full quality with the translator options and the fixed
+  driver: 28.1, 29.0, 29.2 fps (cutscene); gameplay 30.1 vs 28.9 without the
+  options.
