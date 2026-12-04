@@ -1080,7 +1080,13 @@ impl Host {
     pub(crate) fn wait_completed(&self, target: u64, event: HANDLE) -> windows::core::Result<()> {
         loop {
             let last = [0, 1].map(|i| self.last_signal[i].load(Ordering::Acquire));
-            if self.completed() >= target.min(last[0].max(last[1])) {
+            if last[0].max(last[1]) < target {
+                // The submission is being sent (the count is taken before
+                // its queue's signal): wait for the signal to be given.
+                std::thread::yield_now();
+                continue;
+            }
+            if self.completed() >= target {
                 return Ok(());
             }
             let queues = [Some(&self.fence), self.compute_fence.as_ref()];
