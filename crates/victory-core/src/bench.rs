@@ -71,27 +71,33 @@ pub fn since_world() -> Option<std::time::Duration> {
 /// The right stick a benchmark run holds once the world has settled:
 /// `VICTORY_BENCH_PAN=<x>` turns the camera at that stick deflection (-1 to
 /// 1), so a run looks all around instead of at one wall. With
-/// `VICTORY_BENCH_PAN_FLIP=<seconds>` it turns the other way every so often.
+/// `VICTORY_BENCH_PAN_FLIP=<seconds>` it turns the other way every so often;
+/// `VICTORY_BENCH_WALK=<y>` also holds the left stick forward (gameplay runs).
 /// `[left_x, left_y, right_x, right_y]`, `None` when nothing is held.
 pub fn held_sticks() -> Option<[f32; 4]> {
     if !running() {
         return None;
     }
-    static PAN: std::sync::OnceLock<Option<(f32, f64)>> = std::sync::OnceLock::new();
-    let (x, flip) = (*PAN.get_or_init(|| {
-        let x: f32 = std::env::var("VICTORY_BENCH_PAN").ok()?.trim().parse().ok()?;
+    static PAN: std::sync::OnceLock<Option<(f32, f64, f32)>> = std::sync::OnceLock::new();
+    let (x, flip, walk) = (*PAN.get_or_init(|| {
+        let num = |name: &str| -> Option<f32> { std::env::var(name).ok()?.trim().parse().ok() };
+        let x = num("VICTORY_BENCH_PAN").unwrap_or(0.0);
+        let walk = num("VICTORY_BENCH_WALK").unwrap_or(0.0);
+        if x == 0.0 && walk == 0.0 {
+            return None;
+        }
         let flip = std::env::var("VICTORY_BENCH_PAN_FLIP")
             .ok()
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(0.0);
-        Some((x.clamp(-1.0, 1.0), flip))
+        Some((x.clamp(-1.0, 1.0), flip, walk.clamp(-1.0, 1.0)))
     }))?;
     let t = since_world()?.as_secs_f64();
     if t < settle_seconds() * 0.5 {
         return None;
     }
     let sign = if flip > 0.0 && ((t / flip) as u64) % 2 == 1 { -1.0 } else { 1.0 };
-    Some([0.0, 0.0, x * sign, 0.0])
+    Some([0.0, walk, x * sign, 0.0])
 }
 
 /// The seconds from the title's first look at the input in which a benchmark
