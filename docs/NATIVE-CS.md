@@ -1,0 +1,318 @@
+# Running the title's compute programs as native RDNA 3.5 code (feasibility study)
+
+Branch `native-cs-study`, 2026-12-04, Radeon 8060S (gfx1151), compute only.
+
+xmem translates every console compute program (RDNA 2 machine code) to DXIL. vkd3d-proton
+turns the DXIL into SPIR-V and RADV compiles that for gfx1151. This study asks whether the
+console's own code could run on the host GPU instead, and skip that chain.
+
+## Answer
+
+**It can be done, but it is not a quick win.**
+
+- **Instructions.** Moving the code from RDNA 2 to RDNA 3.5 is mechanical. A rewriter built for
+  this study turns **2,664 of the 2,682** compute programs into gfx1151 code that LLVM
+  assembles. Those programs carry **81.9 % of the profiled compute time** (the profile could be
+  matched for 82.8 %). The rewriter adds about 1 % to the instruction count.
+- **Entry into RADV.** Getting a ready binary into RADV is small. It took one ~160-line function
+  plus a 6-line hook, and it ran on this GPU: two test kernels, 262,144 threads each, gave
+  **0 wrong results** against the CPU.
+- **Bindings (the real work).** The program must find real gfx11 descriptors where it reads its
+  tables, and its user SGPRs must hold what the console put there. xmem's descriptor heap holds
+  *records*, not hardware descriptors. Bridging that is new host-side machinery.
+
+  It is doable because no costly program indexes its descriptors at run time: every
+  descriptor it reads sits at a fixed table offset. A per-dispatch resolve step can therefore
+  build the table the program expects.
+- **Not measured.** No GPU time was measured for a real title program, because that needs the
+  bindings work first.
+- **Upside.** For the costliest programs, the console's code is 4–6 times smaller than their
+  SPIR-V translation, and ACO spills thousands of SGPRs on the translations. This is where a
+  gain would come from.
+- **Limit.** The profile is flat (top 1 program 3 %, top 10 14.5 %, top 100 56.5 % of compute
+  time). A gain needs most programs on the native path, not a handful.
+- **Effort.** About **6–8 weeks** for a dependable native compute path. About **2–3 weeks** to a
+  first in-game A/B on one program (see "Next step").
+
+## 1. How native code can enter RADV
+
+**Where.** The cleanest seam is in `radv_compile_cs` (`radv_pipeline_compute.c`), right after
+`radv_declare_shader_args`. At that point RADV has already done three things from a stub
+SPIR-V module:
+
+- worked out the user-SGPR layout (push constants, inline push constants);
+- placed the system SGPRs (work-group ids, `tg_size`);
+- placed the packed thread-id VGPR.
+
+Instead of `radv_shader_nir_to_asm`, the hook builds a `radv_shader_binary_legacy` from the
+ready code. It then calls the same `radv_postprocess_binary_config` that ACO's binaries go
+through. That function derives `COMPUTE_PGM_RSRC1/2/3` from the binary's config (SGPRs, VGPRs,
+`FLOAT_MODE`, LDS bytes, WGP mode, `MEM_ORDERED`) and its info (which group ids and thread ids
+are used, wave size). After that, everything is unchanged: `radv_shader_create`, upload,
+register emission, user-SGPR emission and dispatch.
+
+**The prototype** is `patches/mesa-native-cs.patch`. Apply it on top of `patches/mesa.patch`;
+it has no code comments, per Mesa's rules. It works like this:
+
+- **Marker.** The stub SPIR-V names the program with
+  `OpModuleProcessed "radv.native:<16 hex>"`. spirv_to_nir ignores that instruction, so the
+  stub still compiles to NIR and RADV's info and argument passes run as usual.
+- **Program file.** The program is `$RADV_NATIVE_DIR/<key>.bin`, written by
+  `tools/native/pack.py`: ten header words (SGPRs, VGPRs, LDS, `FLOAT_MODE`, the console's
+  user-SGPR count and `COMPUTE_PGM_RSRC2`, wave64), then the code. If the file is missing or
+  the wave size does not match, the stub compiles normally.
+- **Prologue.** RADV puts a prologue of up to 22 dwords in front of the program. It:
+  - copies the user-data pointer (the first two push-constant dwords) and the three group ids
+    to s100–s105;
+  - loads the console's user SGPRs, `s[0:N)`, from that pointer;
+  - moves the group ids and `tg_size` to the console's positions (after its user SGPRs, as its
+    `RSRC2` enables them);
+  - unpacks the gfx11 packed thread ids from v0 into v0/v1/v2, the way RDNA 2 delivers them.
+
+**What RADV needs around the binary:**
+
+| Item | How it is handled |
+|---|---|
+| Register setup | `radv_postprocess_binary_config` from the header and the stub's info (shown above). The stub must use `gl_WorkGroupID.xyz` and `gl_LocalInvocationID`, so that RADV enables those inputs. |
+| User SGPRs | RADV's own layout from the stub's pipeline layout. The prologue maps it to the console's layout through a user-data block in memory (one 64-bit push constant). |
+| Descriptors | None from RADV: the native code loads its own from its tables (section 3). |
+| Scratch | Not needed: the census found no compute program with scratch enabled (`RSRC2` bit 0 in none of 2,682). |
+| Wave size | Must match the code (1,151 programs are wave64). The stub pipeline asks for it with `VkPipelineShaderStageRequiredSubgroupSizeCreateInfo`, as vkd3d does for DXIL with `WaveSize`; the hook refuses a mismatch. |
+| LDS, WGP mode | LDS size comes from the console's `RSRC2` LDS field. The RDNA 2 compiler wrote the code for the same 64 KiB per group. |
+
+**Getting the stub to RADV in the game.** Under the game, the pipeline arrives through vkd3d.
+vkd3d can already replace a shader by its hash from a directory (`vkd3d_shader_replace`,
+`VKD3D_SHADER_OVERRIDE`). A stub SPIR-V module carrying the marker could ride that path, or a
+one-line dxil-spirv change could emit the marker for an operation of xmem's. The latter is the
+same route the ray-node operation (`OP_BVH64_INTERSECT_RAY` → `RADV.bvh64`) already takes.
+
+**Runtime proof.** `tools/native/test/run.sh OUTDIR` runs the whole chain on this GPU:
+
+1. A test kernel in the console compiler's style is assembled for gfx1010. It loads buffer
+   descriptors from a table, uses SDWA byte/word selects, `v_mac_f32`, `v_mad_f32`,
+   `v_madak_f32` and a divergent `s_and_saveexec` branch.
+2. xmem's decoder decodes it, `rdna3.py` rewrites it and `pack.py` packs it.
+3. The patched RADV runs it in wave32 and wave64, with descriptors from RADV's
+   `vkGetDescriptorEXT`.
+
+Results:
+
+```
+radv: native compute 0000000000000032: 48 prologue + 180 bytes, 13 VGPRs, 106 SGPRs, wave32
+wave32, 262144 threads: 0 wrong
+radv: native compute 0000000000000064: 48 prologue + 184 bytes, 13 VGPRs, 106 SGPRs, wave64
+wave64, 262144 threads: 0 wrong
+(control, the same pipeline without RADV_NATIVE_DIR: 262144 wrong)
+```
+
+## 2. Which RDNA 2 instructions change on RDNA 3.5, and whether rewriting them is mechanical
+
+**Census.** `cargo run --release -p victory-shader --example native_cs_census -- OUT.tsv
+<game>/shaders.rpf` decodes every compute program with xmem's own decoder (`gfx10::decode`).
+The executable holds no compute programs of its own.
+
+- **Scope:** 2,682 distinct compute programs, 15.54 M instructions, 1,151 of them wave64.
+- **Classification:** each opcode is checked against Mesa's ACO opcode table, which gives every
+  instruction's gfx10 and gfx11 number.
+- **Time weighting:** the translations were matched to vkd3d's GPU timestamp profile
+  (`runs/prof-rt-1`, Series X, ray tracing on) by re-translating every program and hashing the
+  DXIL as vkd3d does. 2,505 programs matched exactly, covering 82.8 % of compute time.
+
+| Kind | Instructions | Programs | Share of profiled compute time | Rewrite |
+|---|---|---|---|---|
+| Same opcode, same encoding | 62.5 % | all | – | none |
+| Renumbered opcode or changed field layout (SOP*, VOPC, VOP3 numbers; SMEM cache bits; MUBUF/MTBUF/MIMG/FLAT layouts; `s_waitcnt` fields; hardware-register ids) | 37.0 % (s_waitcnt alone 5.9 %) | all | all | re-encode; mechanical |
+| SDWA (no SDWA on RDNA 3) | 17,453 | 1,613 | 62 % | 1–4 instructions each (`v_bfe`, `v_cvt_f32_ubyteN`, `v_bfi`/shift for the result select), up to 2 scratch VGPRs |
+| `v_mac_f32`, `v_mad_f32`, `v_madak_f32` (console-only; separately rounded, as the translator runs them) | 72,397 | 1,479 | 67 % | `v_mul_f32` + `v_add_f32` on a scratch VGPR; exact, given the same denormal mode |
+| `v_mad_legacy_f32` (0x140; on RDNA 2 the fused legacy FMA) | 14,449 | 1,219 | – | 1:1 `v_fma_dx9_zero_f32` |
+| `image_bvh(64)_intersect_ray`, NSA form | 716 | 64 | none in the matched profile | RDNA 3 wants origin, direction and inverse direction as three runs of three VGPRs: up to 9 `v_mov`s into scratch VGPRs |
+| `ds_cmpst_rtn_b32` | 2 | 2 | – | `ds_cmpstore_rtn_b32` with the data operands swapped |
+| 16-bit VOP1/VOP2 with a VGPR above v127 | 249 | – | – | the VOP3 form (RDNA 3's 16-bit short forms address v0–v127 only) |
+| `image_gather4_l_o` (gone on RDNA 3; `image_gather4_l` without offset remains) | 174 | 16 | 1.1 % | **not mechanical**: emulate the texel offset |
+| DPP16 / DPP8 | 23,679 | 919 | – | supported on RDNA 3; none |
+| `s_setreg` of `FLAT_SCRATCH_LO/HI` (a constant, 1,221 programs) and `MODE` (569) | – | – | – | same ids and fields on gfx11 |
+
+**Behaviour that changes beyond encodings:**
+
+- **Thread ids** arrive packed in v0 on gfx11 (10 bits each); the prologue unpacks them.
+- **Software hazards.** On gfx11.5, ACO handles three: `VALUPartialForwardingHazard` and
+  `VALUMaskWriteHazard` (wave64 only), and `VcmpxPermlaneHazard`; RDNA 2 code is not written for
+  them. The rewriter inserts `s_waitcnt_depctr` conservatively in wave64 programs: after every
+  SALU exec write and every SALU write of an SGPR a VALU read as a lane mask. That is 41 waits
+  per 1,000 instructions, a cost to recover later with ACO's exact rules
+  (`aco_insert_NOPs.cpp`).
+- **Constant data and long jumps.** Programs keep constant data after the code and reach it,
+  and long jumps, through `s_getpc_b64` + `s_add_u32`/`s_sub_u32`. The rewriter labels the
+  2,108 such references and recomputes them, because code grows.
+- **Header words.** Each program begins with two 12-byte VOP3 `v_nop`s that carry data. On gfx11
+  those words would decode as other instructions; they become `s_nop`s.
+
+**Rewriter result.** `tools/native/rdna3.py` uses LLVM's gfx1030 disassembler as the reader and
+LLVM's gfx1151 assembler as the encoder (`/opt/rocm/llvm`). LLVM's RDNA 3 assembler accepts
+RDNA 2 spellings and re-encodes them. Re-encoding is therefore LLVM's own; the rewriter only
+supplies the text changes in the table above.
+
+| | |
+|---|---|
+| Assembled for gfx1151 | 2,664 of 2,682 programs |
+| Share of profiled compute time | 81.9 % |
+| Instructions | 15.46 M → 15.61 M (+1.0 %) |
+| Code bytes | +1.2 % |
+| Scratch VGPRs added | 0 for 834 programs, 1 for 1,743, 2–9 for the rest; none goes past 256 |
+| Failures | 16 with `image_gather4_l_o`; 2 whose growth pushes a branch past ±128 KiB (they need a long-jump rewrite, which the console compiler itself uses elsewhere) |
+
+The rewritten forms were checked on the GPU only by the test kernel. A title program has not
+run natively yet.
+
+## 3. How the console's descriptors and user registers map to what xmem sets up
+
+What the native code expects (from the decoded programs' root layouts, used-resource lists and
+code):
+
+- **Descriptor tables.** A user SGPR holds a 32-bit table address. The code adds a fixed byte
+  offset and forms the 64-bit base with `s_mov_b32 s<hi>, 0`: the console heap lies below 4 GiB
+  of title address space. It then loads 4-dword V#s (`s_load_dwordx4`, 407 k) and 8-dword T#s
+  (`s_load_dwordx8`, 118 k) and uses them directly in `buffer_*`, `image_*` and
+  `s_buffer_load_*`.
+- **Immediate samplers** are not loaded at all: the compiler writes the S# words into the code
+  as `s_mov_b32` constants. gfx10 and gfx11 S# differ only in where the border-colour pointer
+  sits.
+- **Root constants** arrive as user SGPRs.
+
+What xmem sets up for the translation:
+
+- **User data.** Each root parameter's dword is placed at `b0, space 0` as root constants. A
+  table is passed as a *byte offset* into the heap, not an address.
+- **The title's heap** holds *records*: 32 bytes per slot, with the tag `vVIE`, the view's key
+  and a host-slot hint, plus `VICTORY_RECORD_PLACES` or `VICTORY_RECORD_RANGES` words. The
+  translated code resolves a record to a host heap slot through the places table, then uses
+  vkd3d's descriptor there.
+
+So a native program reading its table in the title's heap gets a record, not a T#. Rewriting
+that in place is not possible: a T# is all 32 bytes.
+
+**Formats differ too.** The gfx10 and gfx11 V# and T# formats differ (Mesa
+`ac_descriptors.c`):
+
+- the buffer `SWIZZLE_ENABLE` field moved;
+- out-of-bounds semantics differ per `OOB_SELECT`;
+- the image `MIN_LOD`/`MAX_MIP` fields moved;
+- the format enumerations differ.
+
+Title textures are also laid out for the console's tiling (pipe count). Console descriptor
+*bits* must therefore never reach the hardware; the host's own descriptors must.
+
+**The mapping that works:**
+
+1. **Static tables.** None of the matched programs picks heap views at a computed index: their
+   translations have no `SLOT_STRIDES` root SRV. Every descriptor a costly program reads is at a
+   constant offset of a table its used-resource list names.
+2. **Per-dispatch resolve.** Just before each native dispatch, a small GPU step (in-order with
+   the title's own descriptor writes, as the records' lookup is today) does the following for
+   each used entry:
+   1. read the record at `table + offset` in title memory;
+   2. find the host slot the same way the translations do;
+   3. copy the host descriptor's raw bytes (gfx11 format, from vkd3d's heap buffer) into a
+      per-dispatch *native table* at the same offset.
+
+   The prototype harness shows the source of such bytes: `vkGetDescriptorEXT`, and the program
+   used them unchanged. In the game they would come from vkd3d's descriptor heap, whose address
+   and stride xmem would need from vkd3d, which means a vkd3d patch.
+3. **User data block.** Per dispatch, a block of the console's user SGPR values (≤ 32 dwords).
+   Root constants go in as they are; each table entry becomes the native table's address
+   (low 32 bits).
+4. **High halves.** The program's `s_mov_b32 s<hi>, 0` must yield the native table's high bits.
+   Either the native tables live below 4 GiB of GPU address (xmem's patched winsys already
+   reserves and maps its own VA ranges; RADV itself allocates high), or the rewriter patches
+   those constants. The second needs scalar data-flow, which xmem's `resource.rs` already does
+   for the translation.
+5. **Samplers.** Immediate sampler constants can stay. Heap samplers resolve like views.
+   Border-colour pointers need the host's border-colour table.
+6. **Raw title memory.** 64 programs, none in the matched profile, read title memory by raw
+   address (the ray-tracing structure builder). They need title memory at its own GPU address
+   or the translation, as today; they would stay translated.
+
+## 4. Prototype status
+
+| Piece | State |
+|---|---|
+| ISA census, time-weighted (`examples/native_cs_census.rs`) | done |
+| RDNA 2 → RDNA 3.5 rewriter (`tools/native/rdna3.py`) | done; 2,664 / 2,682 programs |
+| RADV native compute path (`patches/mesa-native-cs.patch`) | done; separate build `deps/mesa-inst-native`, the game's RADV untouched |
+| End-to-end GPU test, wave32 + wave64 (`tools/native/test/`) | 0 wrong of 262,144 threads each |
+| One costly title program run natively in the game, compared, timed | **not done**: needs section 3 (resolve step, user-data block, a vkd3d interop for raw descriptors) |
+
+**Programs to start with:**
+
+- **First:** `34fb51b8a0312e82` (vkd3d `7ef6bf6e69f0f3f3`, 1.4 % of compute time, 1,416
+  instructions, wave32, images and two CBVs from one table, no rewrites needed besides the
+  header).
+- **Then:** `512416d975ace48b` (vkd3d `d90602b60ef03e68`, the costliest at 3.0 %, 11,943
+  instructions, 12 SDWA rewrites).
+
+The costliest translated programs, compared with their console code:
+
+| vkd3d hash | console program | console instructions | SPIR-V instructions (translated) |
+|---|---|---|---|
+| d90602b60ef03e68 | 512416d975ace48b | 11,943 | 49,594 |
+| fa3977a04f9da3ce | a5dcdb5ab74beaeb | 19,576 (146 VGPRs, no spills) | 87,657 (ACO: ~80 k instructions, ~6,000 SGPR spills) |
+| 1ec9a313a0f16a81 | 3b9d6c2ddaae83d8 | 16,824 | 81,281 |
+| 7ef6bf6e69f0f3f3 | 34fb51b8a0312e82 | 1,416 | 7,702 |
+
+## Effort (compute only)
+
+| Work | Estimate |
+|---|---|
+| Rewriter into xmem (Rust; its own gfx11 encoder from ACO's tables instead of LLVM at run time), exact hazard pass, `image_gather4_l_o`, long branches, tests | 1.5–2 weeks |
+| Host side: user-data block, per-dispatch descriptor resolve, vkd3d interop for raw host descriptors, high-half handling, samplers | 2–3 weeks |
+| RADV and vkd3d glue: stub delivery (override directory or dxil-spirv marker), cache keys, wave size | days |
+| Validation: per-program A/B against the translation (buffer and image dumps), hang hunting | 1–2 weeks |
+| **Total for a dependable native compute path** | **~6–8 weeks** |
+| First in-game A/B on one program | ~2–3 weeks |
+
+## Risks
+
+- **Silent corruption from missed hazards.** RDNA 2 code was not scheduled for gfx11.5's
+  forwarding and lane-mask hazards. The conservative waits cover the known wave64 cases; an
+  unknown one shows up as wrong pixels, not an error.
+- **GPU hangs.** A bad native program hangs the GPU and resets the game (and anything else on
+  it). The translation never runs foreign code; this path does.
+- **Descriptor timing.** The title writes and copies descriptors late, which is why records
+  exist. The resolve step must run on the GPU in order with those writes, per dispatch. Its
+  cost (one small dispatch, or a few copies, per native dispatch) eats into the gain for
+  small dispatches, which are about a third of compute time (`OVERNIGHT.md`, 03:20).
+- **Unmeasured gain.** The console code is far smaller than the translation, but on RDNA 3.5 it
+  is RDNA 2-scheduled code:
+  - no dual issue (VOPD);
+  - no `s_delay_alu` hints;
+  - conservative hazard waits.
+
+  Until one program runs in the game, the gain per program is unknown. The flat profile means
+  a gain only shows once most programs are native.
+- **Float mode.** `FLOAT_MODE` is taken as 0xC0 (fp32 denormals flushed); the console's own
+  value is not in the program record. Many programs set `MODE` themselves; those that do not
+  depend on the default.
+- **Two compute backends.** Native and translated programs must agree on everything xmem tracks
+  per dispatch: views written, barriers, record lookups.
+
+## Next step
+
+Run `34fb51b8a0312e82` natively in the game behind a switch, with:
+
+- the per-dispatch resolve step for its one table;
+- a user-data block;
+- the stub delivered through vkd3d's shader override directory.
+
+Then compare its outputs against the translation frame by frame, and read its GPU time from
+vkd3d's timestamp profile.
+
+## Files
+
+- `crates/victory-shader/examples/native_cs_census.rs`: census, translation hashes,
+  `NATIVE_EXPORT`, `NATIVE_DISASM`, `--raw`
+- `tools/native/rdna3.py`: the rewriter
+- `tools/native/pack.py`: RADV's file format
+- `tools/native/test/run.sh`, `harness.c`: the GPU test
+- `patches/mesa-native-cs.patch`: RADV, on top of `patches/mesa.patch`
+
+Game-derived outputs (census tables, exports, rewritten programs) stay in `local/native/`.
