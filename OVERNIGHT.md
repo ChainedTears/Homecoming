@@ -247,3 +247,13 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
 - Together the three translator options are **+6.5 % over Series S**, with
   the same picture (final benchmark frames compared side by side).
 - Both presets now carry them.
+
+### 03:00: strix-1440 preset; wineserver, third run
+
+- `VICTORY_PRESET=strix-1440` (Series X, render scale 0.5, the three
+  translator options, 2560x1440 output): **34.8 fps**, against 32.9 at the
+  same scale without the options and 25.1 for Series X's default: **+39 %**
+  with the full 1440p output.
+- Patched wineserver on Series S, three runs: 35.5, 36.6, 35.9 (mean 36.0)
+  against 35.5, 35.4, 35.6: about +1.4 %, slightly fewer long frames. Being
+  tried on top of the strix preset before it becomes a default.
