@@ -260,3 +260,16 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
 - Gameplay benchmark (boat, from 310 s): `strix` preset **37.7 fps, 1% low
   20.6, p95 28.2 ms, p99 48.5 ms**, 51 frames over 50 ms; plain Series S 35.2 /
   19.8 / 30.2 / 50.4 / 68. **+7 % in gameplay**, steadier.
+
+### 03:20: profile of the strix preset
+
+- vkd3d-proton's GPU timestamp profile, Series S plain vs the strix preset:
+  about the same compute total per frame window (profiling itself slows a
+  run), spread over ~610 pipelines.
+- **Small dispatches take a large share**: compute dispatches of at most 256
+  threads are ~23 % of the compute time, at most 1,024 threads another ~14 %.
+  A few run one workgroup for ~0.7 ms a frame (12 µs a thread). On a 40-CU GPU
+  such dispatches leave most of it idle unless other work overlaps them.
+  Whether they overlap here needs a GPU timeline trace (RGP/SQTT), not done:
+  an open lead. (xmem's global UAV barrier before a dispatch applies only to
+  ray-tracing shaders that read memory by raw address.)
