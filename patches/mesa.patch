@@ -159,6 +159,27 @@ index dcc1717..d1d3947 100644
     vk_rmv_log_cpu_map(&device->vk, radv_buffer_get_va(mem->bo), true);
     if (mem->vk.host_ptr == NULL)
        device->ws->buffer_unmap(device->ws, mem->bo, (pMemoryUnmapInfo->flags & VK_MEMORY_UNMAP_RESERVE_BIT_EXT));
+diff --git a/src/amd/vulkan/radv_physical_device.c b/src/amd/vulkan/radv_physical_device.c
+index 56d2e23..37929ae 100644
+--- a/src/amd/vulkan/radv_physical_device.c
++++ b/src/amd/vulkan/radv_physical_device.c
+@@ -647,6 +647,16 @@ radv_physical_device_init_mem_types(struct radv_physical_device *pdev)
+       pdev->memory_properties.memoryTypeCount = type_count;
+    }
+ 
++   if (!pdev->info.has_dedicated_vram && (uint64_t)pdev->info.vram_size_kb * 1024 < (2ull << 30) &&
++       !getenv("RADV_APU_CARVEOUT")) {
++      for (unsigned i = 0; i < type_count; ++i) {
++         if (pdev->memory_domains[i] == RADEON_DOMAIN_VRAM) {
++            pdev->memory_domains[i] = RADEON_DOMAIN_GTT;
++            pdev->memory_flags[i] = (pdev->memory_flags[i] & ~RADEON_FLAG_NO_CPU_ACCESS) | RADEON_FLAG_GTT_WC;
++         }
++      }
++   }
++
+    for (unsigned i = 0; i < type_count; ++i) {
+       if (pdev->memory_flags[i] & RADEON_FLAG_32BIT)
+          pdev->memory_types_32bit |= BITFIELD_BIT(i);
 diff --git a/src/amd/vulkan/radv_radeon_winsys.h b/src/amd/vulkan/radv_radeon_winsys.h
 index e200bcb..f50274d 100644
 --- a/src/amd/vulkan/radv_radeon_winsys.h
