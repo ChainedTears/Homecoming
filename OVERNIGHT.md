@@ -391,3 +391,25 @@ setup step stays opt-in (`./setup.sh proton-wineserver`).
   rate, since this cutscene swings between about 30 and 45 fps uncapped.
 - The display here is 3840x2160: the `strix` preset's 1920x1080 output scales
   to it exactly 2:1.
+
+### 05:25: quality settings at strix-1440 (Series X, render scale 0.5)
+
+| Setting (with `VICTORY_PRESET=strix-1440`) | avg fps | 1% low | frames > 50 ms |
+|---|---|---|---|
+| none (reference, 2 runs) | 34.8 / 35.1 | 14.4 / 15.7 | 186 / 183 |
+| `VICTORY_LOW_SHADOWS=1024` | 35.4 | 15.2 | 194 |
+| `VICTORY_SHADOW_CASCADES=2` | 34.3 | 14.1 | 185 |
+| `VICTORY_LOW_VOLUMETRIC=1` | 34.5 | 14.2 | 178 |
+| `VICTORY_VOLUMETRIC_QUALITY=1` | 34.4 | 14.7 | 224 |
+| `VICTORY_TREE_QUALITY=1` | 34.3 | 14.7 | 184 |
+| `VICTORY_GRASS_SHADOWS=0` | 34.4 | 14.8 | 196 |
+| `VICTORY_SHADOW_EXTRAS=0` | 34.5 | 15.1 | 193 |
+| `VICTORY_TESS_LOW=1` | 34.5 | 14.8 | 183 |
+
+None of them buys anything at half render scale on this GPU (all within
+34.3-35.4 against 34.95): the cost is not in shadows, volumetrics,
+vegetation or tessellation, so there is no reason to lower them. Most of the
+frame scales with the render size, and the rest is fixed-size work (ray
+tracing structures, culling, simulation passes).
+- `strix` preset, fourth reference: 37.4 (four runs: 37.3, 38.3, 38.6, 37.4;
+  mean 37.9).
