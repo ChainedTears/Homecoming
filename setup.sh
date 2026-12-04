@@ -235,7 +235,7 @@ step_proton_wineserver() {
   local ver tag dir=$deps/proton-wine b=$deps/proton-wineserver
   ver=$(awk '{print $2}' "$PROTON_DIR/version" 2>/dev/null)
   case "$ver" in
-    experimental-*) tag=experimental-wine-${ver#experimental-};;
+    experimental-*) tag=experimental-wine-${ver#experimental-}; tag=${tag%-x86_64}; tag=${tag%-arm64};;
     *) echo "proton-wineserver: only Proton Experimental's versions map to a tag of Valve's Wine ($ver)"; return;;
   esac
   if [ "$(cat "$b/version" 2>/dev/null)" = "$ver" ] && [ -x "$b/server/wineserver" ]; then return; fi
