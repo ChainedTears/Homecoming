@@ -231,3 +231,19 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
   instead of hashing its key in every wave) on top of clustered loads: 36.8,
   +2 % over clustered loads alone (36.0 mean) and +3.7 % over Series S. Its
   first start re-prepares every pipeline (325 s, once).
+
+### 02:50: translator options combined; the strix preset
+
+| Run (Series S, cutscene) | avg fps | 1% low | p50 ms | p95 ms | frames > 50 ms |
+|---|---|---|---|---|---|
+| Series S plain (mean of 3) | 35.5 | 16.1 | 27.6 | 38.8 | 142 |
+| + clustered loads (mean of 3) | 36.0 | 16.3 | 27.0 | 38.3 | 130 |
+| + record places (2 runs) | 36.8 / 36.1 | 16.3 / 16.5 | 26.4 / 27.0 | 37.8 / 38.4 | 136 / 136 |
+| + record places `=2` (typed buffers too) | 35.7 | 16.3 | 27.2 | 38.6 | 141 |
+| clustered + record ranges | 36.5 | 16.6 | 26.4 | 37.5 | 120 |
+| **clustered + places + ranges** (2 runs) | **37.7 / 37.9** | 16.7 / 16.9 | 25.8 / 26.0 | 36.6 / 36.8 | 128 / 130 |
+| `VICTORY_PRESET=strix` (the same, through the preset) | 37.3 | 15.8 | 26.1 | 37.7 | 144 |
+
+- Together the three translator options are **+6.5 % over Series S**, with
+  the same picture (final benchmark frames compared side by side).
+- Both presets now carry them.
