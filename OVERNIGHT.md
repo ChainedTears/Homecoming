@@ -273,3 +273,14 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
   Whether they overlap here needs a GPU timeline trace (RGP/SQTT), not done:
   an open lead. (xmem's global UAV barrier before a dispatch applies only to
   ray-tracing shaders that read memory by raw address.)
+
+### GPU resets (for the morning)
+
+- 4 of 59 runs ended with "device removed" (0x887A0005): `explore-long`
+  (defaults, a minute into gameplay), `uniformS-1`, `sopt191S-1` (two
+  experimental translations) and `presetStrix-2` (28 s in; the same preset ran
+  cleanly before and after). Each time the driver said the game's context was
+  *innocent*, so another GPU context hung. A candidate is the context the
+  driver patch makes for its own "kick" submissions (`radv_amdgpu_um_kick`),
+  but that needs the kernel log (`journalctl -k`, root or the `adm` group) to
+  confirm: look for `amdgpu` ring timeouts at those times.
