@@ -257,3 +257,6 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
 - Patched wineserver on Series S, three runs: 35.5, 36.6, 35.9 (mean 36.0)
   against 35.5, 35.4, 35.6: about +1.4 %, slightly fewer long frames. Being
   tried on top of the strix preset before it becomes a default.
+- Gameplay benchmark (boat, from 310 s): `strix` preset **37.7 fps, 1% low
+  20.6, p95 28.2 ms, p99 48.5 ms**, 51 frames over 50 ms; plain Series S 35.2 /
+  19.8 / 30.2 / 50.4 / 68. **+7 % in gameplay**, steadier.
