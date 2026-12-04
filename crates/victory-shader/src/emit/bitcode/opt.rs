@@ -1573,6 +1573,42 @@ mod tests {
     }
 
     #[test]
+    fn guarded_writes_in_a_row_read_the_written_values() {
+        let Kit {
+            mut m,
+            b,
+            reads,
+            writes,
+            ..
+        } = kit();
+        let (zero, one, two) = (m.i32(0), m.i32(1), m.i32(2));
+        let r0 = m.call(b, reads, vec![zero, zero]);
+        let r1 = m.call(b, reads, vec![one, one]);
+        let x = m.call(b, reads, vec![two, two]);
+        let g = m.cmp(b, pred::IULT, x, one);
+        // r0 = g ? x + 1 : r0; r1 = g ? r0 * 2 : r1; a third value reads r1
+        // outside the guard.
+        let a = m.bin(b, Bin::Add, x, one);
+        let r0g = m.select(b, g, a, r0);
+        let d = m.bin(b, Bin::Mul, r0g, two);
+        let r1g = m.select(b, g, d, r1);
+        let other = m.bin(b, Bin::Add, r1g, one);
+        m.call(b, writes, vec![zero, r1g]);
+        m.call(b, writes, vec![one, other]);
+        m.terminate(b, Term::Ret);
+        m.optimise(GUARDS | DEAD);
+        // The product reads the sum, so the first select has no reader left;
+        // the second is read outside the guard and stays.
+        let V::Inst(di) = d else { unreachable!() };
+        assert!(matches!(m.insts[di as usize].op, Op::Bin(Bin::Mul, v, _) if v == a));
+        let V::Inst(si) = r0g else { unreachable!() };
+        assert!(!m.blocks[b].body.contains(&si), "the first guarded write is dead");
+        let V::Inst(ti) = r1g else { unreachable!() };
+        assert!(m.blocks[b].body.contains(&ti));
+        m.write();
+    }
+
+    #[test]
     fn constants_and_identities_fold() {
         let Kit {
             mut m,
