@@ -624,3 +624,24 @@ measured 29.0 fps (28.1, 29.0 so far).
   28.7 fps vs 28.6. Halving the barriers is worth nothing measurable: the
   frame's GPU time is in the shaders themselves, not in drains between them.
   The barrier-grouping idea is dropped with it.
+
+### 10:15: wide loads and NGG culling: nothing
+
+- `VICTORY_SHADER_OPT=127` (one call for every four dwords of a console
+  load): 28.1 (first run, compiling) and 28.6. Nothing, as on the RX 7900 XTX.
+- `RADV_PERFTEST=nggc` (the driver's primitive culling, off by default on
+  RDNA 3): 27.3 (compiling) and 28.7. Nothing: the frame is not
+  geometry-bound.
+
+### 10:15: guarded writes read through (GUARDS, opt in)
+
+- The costliest translated compute programs (vkd3d's timestamp profile) are
+  large: up to ~88k SPIR-V instructions, ~17 % of them selects. Most are the
+  lowering's guarded writes, `r = select(g, new, old)`, read at once by the
+  next instruction under the same guard, which writes `select(g, ..)` again.
+- New clean-up pass `GUARDS` (`VICTORY_SHADER_OPT=319` = the usual 63 + 256):
+  a value used only where `g` holds (as the new value of a `select(g, ..)` in
+  its block, or by arithmetic of its block that is) reads `a` for its operand
+  `select(g, a, b)`; the selects between become dead. Exact; the random
+  program check runs it, plus two tests of its own.
+- First run (all shaders compiled again): 27.9 fps, picture the same.
