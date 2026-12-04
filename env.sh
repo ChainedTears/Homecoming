@@ -34,6 +34,14 @@ fi
 if [ -n "$PROTON_DIR" ]; then
   export PROTON_DIR
   export WINE_BIN="$PROTON_DIR/files/bin/wine"
+  # Proton's wineserver with memory views found by address (./setup.sh
+  # proton-wineserver), while it was built for this Proton;
+  # VICTORY_WINE_VIEW_TREE=0 keeps Proton's own.
+  proton_server=$root/deps/proton-wineserver
+  if [ -z "${PATCHED_WINESERVER:-}" ] && [ "${VICTORY_WINE_VIEW_TREE:-1}" != 0 ] && [ -x "$proton_server/server/wineserver" ] &&
+     [ "$(cat "$proton_server/version" 2>/dev/null)" = "$(awk '{print $2}' "$PROTON_DIR/version" 2>/dev/null)" ]; then
+    PATCHED_WINESERVER=$proton_server/server/wineserver
+  fi
   export WINESERVER_BIN="${PATCHED_WINESERVER:-$PROTON_DIR/files/bin/wineserver}"
   export WINE_LIB_DIR="$PROTON_DIR/files/lib/x86_64-linux-gnu"
   if [ -d "$WINE_LIB_DIR" ]; then

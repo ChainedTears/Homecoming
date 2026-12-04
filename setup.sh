@@ -226,6 +226,37 @@ step_prefix() {
   if [ -d "$deps/fsr4/system32" ]; then install -m 644 "$deps/fsr4/system32"/*.dll "$sys/"; fi
 }
 
+# Proton's own wineserver with patches/proton-wineserver.patch (memory views
+# found by address), for the Proton env.sh found: Valve's Wine at the tag of
+# that Proton's version file, built into deps/proton-wineserver. env.sh uses
+# it while deps/proton-wineserver/version names the Proton in use.
+step_proton_wineserver() {
+  if [ -z "${PROTON_DIR:-}" ]; then echo "no Proton in use; the patched system wineserver is the wine step"; return; fi
+  local ver tag dir=$deps/proton-wine b=$deps/proton-wineserver
+  ver=$(awk '{print $2}' "$PROTON_DIR/version" 2>/dev/null)
+  case "$ver" in
+    experimental-*) tag=experimental-wine-${ver#experimental-};;
+    *) echo "proton-wineserver: only Proton Experimental's versions map to a tag of Valve's Wine ($ver)"; return;;
+  esac
+  if [ "$(cat "$b/version" 2>/dev/null)" = "$ver" ] && [ -x "$b/server/wineserver" ]; then return; fi
+  for t in autoconf flex bison; do command -v "$t" >/dev/null || { echo "install first: $t"; exit 1; }; done
+  echo "fetching Valve's Wine $tag"
+  rm -rf "$dir" "$b"
+  git clone -q --depth 1 -b "$tag" https://github.com/ValveSoftware/wine.git "$dir" ||
+    { echo "no tag $tag in ValveSoftware/wine"; exit 1; }
+  git -C "$dir" apply "$root/patches/proton-wineserver.patch" ||
+    { echo "patches/proton-wineserver.patch does not apply to $tag"; exit 1; }
+  (cd "$dir" && logged proton-wineserver ./autogen.sh)
+  mkdir -p "$b"
+  (cd "$b" && logged proton-wineserver "$dir/configure" --enable-win64 --without-mingw --without-x --without-freetype \
+    --without-gstreamer --without-wayland --without-vulkan --without-opengl --without-alsa --without-pulse --without-cups \
+    --without-sane --without-gphoto --without-v4l2 --without-pcap --without-usb --without-unwind --without-krb5 \
+    --without-gssapi --without-netapi --without-sdl --without-capi --without-dbus --without-ffmpeg)
+  echo "building Proton's wineserver"
+  logged proton-wineserver make -C "$b" -j"$(nproc)" server/wineserver
+  echo "$ver" > "$b/version"
+}
+
 step_victory() {
   echo "building victory"
   "$root/build.sh"
@@ -260,6 +291,7 @@ step_tools "$@"
 for step in "$@"; do
   case "$step" in
     sdk|dlls|mesa|vkd3d|wine|prefix|victory|fsr4) "step_$step";;
-    *) echo "usage: setup.sh [sdk|dlls|mesa|vkd3d|wine|prefix|victory|fsr4]..."; exit 1;;
+    proton-wineserver) step_proton_wineserver;;
+    *) echo "usage: setup.sh [sdk|dlls|mesa|vkd3d|wine|prefix|victory|fsr4|proton-wineserver]..."; exit 1;;
   esac
 done
