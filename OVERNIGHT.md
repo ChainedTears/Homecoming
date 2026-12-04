@@ -307,3 +307,11 @@ driving a boat, frequent stutters; cutscenes near 30 fps. Menus a steady 60.
   the title's cross-queue fence waits mapped to host queue waits, and xmem's
   own uploads and copies kept on the direct queue with an explicit wait before
   any compute list that reads them.
+
+### 03:40: CPU pinning; Series X noise
+
+- `strix` preset with the whole game pinned to one CCD (`CPUS=0-7,16-23`):
+  37.3 and 38.6 fps, against 37.3 and 38.3 unpinned: no difference.
+- Series X default, second run: 26.4 fps (first 25.1). Series X runs vary more
+  than Series S runs (whose spread is about ±0.3), so the patched wineserver's
+  26.3 on Series X was within noise.
