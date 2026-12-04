@@ -654,3 +654,16 @@ measured 29.0 fps (28.1, 29.0 so far).
 - `RADV_PERFTEST=nggc` (RADV's NGG culling, off by default on RDNA 3):
   27.3 (first run, compiling) and 28.7: nothing.
 - (The queue was paused 10:15-11:42 for other work on the machine.)
+
+### 12:50: the GUARDS clean-up pass (opt in, `VICTORY_SHADER_OPT=319`)
+
+- What it does: a value used only where a lane guard holds reads the written
+  value of a guarded write under the same guard instead of the select
+  between new and old (derivatives excluded, f2df349). Exact; unit tests and
+  the random-program check pass.
+- Effect on the code: over the 9,968 shaders of a 1-minute run, SPIR-V
+  instructions 77.6 M -> 72.7 M (-6.3 %), selects 9.98 M -> 8.42 M (-15.6 %).
+- Effect on the frame: 29.0 / 29.1 / 28.9 / 29.0 / 28.9 vs references
+  28.0 / 28.7 / 28.6 / 29.0 / 28.8, about +1 % and within run-to-run noise;
+  the same picture; one GPU reset in six runs (the base rate). The driver's
+  compiler already folds most of what the pass removes. Left opt in.
