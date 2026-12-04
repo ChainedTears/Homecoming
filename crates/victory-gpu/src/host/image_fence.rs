@@ -82,7 +82,7 @@ pub(crate) fn before(texture: &ID3D12Resource) {
         return;
     };
     let at = std::time::Instant::now();
-    if let Err(e) = unsafe { host.fence.SetEventOnCompletion(cut, HANDLE::default()) } {
+    if let Err(e) = host.wait_completed(cut, HANDLE::default()) {
         super::fail(format_args!("could not wait for image publication: {e}"));
     }
     if done(host) < cut {

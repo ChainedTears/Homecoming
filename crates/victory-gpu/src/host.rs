@@ -1075,7 +1075,8 @@ impl Host {
         if done == u64::MAX { last[0].max(last[1]) } else { done }
     }
 
-    /// Waits on the card until [`Host::completed`] reaches `target`.
+    /// Waits on the card until [`Host::completed`] reaches `target`
+    /// (`event` may be null: the wait blocks in the call).
     pub(crate) fn wait_completed(&self, target: u64, event: HANDLE) -> windows::core::Result<()> {
         loop {
             let last = [0, 1].map(|i| self.last_signal[i].load(Ordering::Acquire));
@@ -1092,7 +1093,9 @@ impl Host {
                 if completed < until {
                     unsafe {
                         fence.SetEventOnCompletion(until, event)?;
-                        WaitForSingleObject(event, INFINITE);
+                        if !event.is_invalid() && !event.0.is_null() {
+                            WaitForSingleObject(event, INFINITE);
+                        }
                     }
                 }
             }

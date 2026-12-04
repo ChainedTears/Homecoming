@@ -133,7 +133,7 @@ pub(crate) extern "system" fn create_x(
     let Some(&x) = (unsafe { desc.as_ref() }) else {
         return E_INVALIDARG;
     };
-    tracing::debug!(desc = ?x, "console command queue");
+    tracing::info!(desc = ?x, "console command queue");
     let desc = QueueDesc {
         kind: x.kind,
         priority: 0,

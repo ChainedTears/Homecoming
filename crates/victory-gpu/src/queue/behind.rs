@@ -507,6 +507,33 @@ impl<W: Work> Lane<W> {
     }
 }
 
+impl Lane<Job> {
+    /// Logs the first entries of the line: the queue (its host queue) and
+    /// what each is, and whether what it waits for is met.
+    fn describe(&self) {
+        let state = self.lock();
+        let text: Vec<String> = state
+            .items
+            .iter()
+            .take(8)
+            .map(|e| {
+                let what = match &e.what {
+                    Job::Wait(f, v) => format!("wait {f:#x}>={v} met={}", Job::met(&Ask::Wait(*f, *v))),
+                    Job::Value(w) => format!("value met={}", w.met()),
+                    Job::Run(_, l, _) => format!("run {}", l.len()),
+                    Job::Lists(_, r) => format!("lists {} done={}", r.len(), r.iter().all(|x| x.done())),
+                    Job::Joined(..) => "joined".into(),
+                    Job::Signal(f, v) => format!("signal {f:#x}={v}"),
+                    Job::Map(_) => "map".into(),
+                    Job::Present(..) => "present".into(),
+                };
+                format!("q{:x}/h{}:{what}", e.queue & 0xffff, host_queue_of(e.queue))
+            })
+            .collect();
+        tracing::info!(items = state.items.len(), running = ?state.running.map(|q| q & 0xffff), first = %text.join(" | "), "the line");
+    }
+}
+
 type Recordings = std::sync::Arc<[std::sync::Arc<crate::list::thin::Recording>]>;
 
 /// What the title's queues put in the line.
@@ -764,7 +791,10 @@ impl Work for Job {
             // (A folded one is unfolded, never done.)
             Job::Lists(..) => {}
             Job::Run(queue, lists, order) => {
-                let _ = queue;
+                if host_queue_of(queue) == 1 {
+                    static ONCE: std::sync::Once = std::sync::Once::new();
+                    ONCE.call_once(|| tracing::info!(lists = order.len(), "the first submission of a compute queue goes"));
+                }
                 #[cfg(feature = "diagnostics")]
                 crate::capture::op(queue, || {
                     format!("RUN submission of {} lists (its thread's)", order.len())
@@ -1055,6 +1085,9 @@ pub(super) fn present(
 
 /// For the frame-rate line.
 pub(super) fn line(frames: f64) {
+    if crate::host::async_compute() {
+        lane().describe();
+    }
     let s: Vec<f64> = STATS.iter().map(|s| s.swap(0, Relaxed) as f64).collect();
     let ms = |i: usize| s[i] / 1000.0 / frames;
     tracing::info!(

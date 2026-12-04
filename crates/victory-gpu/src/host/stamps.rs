@@ -217,6 +217,7 @@ mod tests {
             unsafe {
                 host.queue.ExecuteCommandLists(&[Some(ahead), Some(behind)]);
                 host.queue.Signal(&host.fence, *submitted).unwrap();
+                host.last_signal[0].store(*submitted, std::sync::atomic::Ordering::Release);
                 host.fence
                     .SetEventOnCompletion(*submitted, host.event)
                     .unwrap();

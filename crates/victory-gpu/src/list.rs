@@ -263,7 +263,11 @@ fn fresh_list(compute: bool) -> Option<crate::host::HostList> {
 /// (a compute list, with a compute queue: `crate::host::async_compute`).
 #[cfg(windows)]
 pub(crate) fn wants_compute(kind: u32) -> bool {
-    kind == 2 && crate::host::async_compute() && crate::host::host().is_some_and(|h| h.has_compute_queue())
+    static LISTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    kind == 2
+        && crate::host::async_compute()
+        && *LISTS.get_or_init(|| std::env::var("VICTORY_ASYNC_COMPUTE_LISTS").map_or(true, |v| v.trim() != "0"))
+        && crate::host::host().is_some_and(|h| h.has_compute_queue())
 }
 
 #[cfg(windows)]
@@ -609,6 +613,15 @@ fn new_list(
         return E_INVALIDARG;
     }
     tracing::debug!(kind, "command list");
+    {
+        static SEEN: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        if !seen.contains(&kind) {
+            seen.push(kind);
+            #[cfg(windows)]
+            tracing::info!(kind, compute_host = wants_compute(kind), "a title command list of a new type");
+        }
+    }
     #[cfg(windows)]
     if thin::on() {
         let mut list = boxed(kind, pipeline, true);
