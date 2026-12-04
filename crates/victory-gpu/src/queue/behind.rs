@@ -717,7 +717,11 @@ impl Work for Job {
                 if !met {
                     return Err(next);
                 }
-                crate::host::note_value_wait(own);
+                // Met by a flight not landed yet (or by this submission's own
+                // lists, the same queue): the other queue's flight is waited for.
+                if !wait.met() && !hosts().any(|list| crate::host::will_meet(list, wait)) {
+                    crate::host::note_value_wait(own);
+                }
             }
             &Job::Wait(fence, value) => {
                 if crate::fence::completed(fence as This) < value
@@ -787,7 +791,13 @@ impl Work for Job {
         }
         match self {
             Job::Wait(fence, value) => crate::host::note_wait(fence, value, current_host_queue()),
-            Job::Value(_) => crate::host::note_value_wait(current_host_queue()),
+            // Met in memory: the work that wrote it has landed, nothing to
+            // wait for on the card.
+            Job::Value(wait) => {
+                if !wait.met() {
+                    crate::host::note_value_wait(current_host_queue());
+                }
+            }
             // (A folded one is unfolded, never done.)
             Job::Lists(..) => {}
             Job::Run(queue, lists, order) => {

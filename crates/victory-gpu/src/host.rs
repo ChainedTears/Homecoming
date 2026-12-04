@@ -73,8 +73,8 @@ pub(crate) struct Host {
 
 /// Submissions sent per queue (direct, compute), and waits of one queue for
 /// the other made, since the last stats line.
-pub(crate) static ASYNC_SENT: [std::sync::atomic::AtomicU64; 3] =
-    [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+pub(crate) static ASYNC_SENT: [std::sync::atomic::AtomicU64; 5] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 5];
 
 /// Title fence signals that went into the line behind a host queue's work:
 /// by fence (its address), the value, the host queue (0 direct, 1 compute)
@@ -129,6 +129,7 @@ pub(crate) fn note_value_wait(on: usize) {
     let number = host.last_signal[1 - on].load(Ordering::Acquire);
     let mut pending = host.pending_wait.lock().unwrap_or_else(|e| e.into_inner());
     pending[on] = pending[on].max(number);
+    ASYNC_SENT[3].fetch_add(1, Ordering::Relaxed);
 }
 
 /// Whether `runs` go to the compute queue: lists of the title's compute
@@ -4826,9 +4827,14 @@ impl Host {
             let signalled = unsafe {
                 if wait > 0
                     && let Some(other) = other
-                    && let Err(e) = queue.Wait(other, wait)
                 {
-                    tracing::warn!(error = %e, wait, "a queue's wait for the other queue was not made");
+                    // (Already run: no wait on the card.)
+                    if other.GetCompletedValue() < wait {
+                        ASYNC_SENT[4].fetch_add(1, Ordering::Relaxed);
+                        if let Err(e) = queue.Wait(other, wait) {
+                            tracing::warn!(error = %e, wait, "a queue's wait for the other queue was not made");
+                        }
+                    }
                 }
                 image_fence::sending(*submitted);
                 match &lists {
@@ -8102,12 +8108,14 @@ impl Meter {
             crate::framegen::direct_line(frames * ms / 1000.0);
             rec::line(frames);
             if async_compute() {
-                let n = [0, 1, 2].map(|i| ASYNC_SENT[i].swap(0, Ordering::Relaxed) as f64 / frames);
+                let n = [0, 1, 2, 3, 4].map(|i| ASYNC_SENT[i].swap(0, Ordering::Relaxed) as f64 / frames);
                 tracing::info!(
                     target: "stats",
                     direct = crate::two(n[0]),
                     compute = crate::two(n[1]),
-                    cross_waits = crate::two(n[2]),
+                    fence_waits = crate::two(n[2]),
+                    value_waits = crate::two(n[3]),
+                    card_waits_made = crate::two(n[4]),
                     "submissions per host queue"
                 );
             }
