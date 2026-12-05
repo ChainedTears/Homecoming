@@ -4,8 +4,8 @@
 # a table, SDWA selects, v_mac/v_mad/v_madak, a divergent branch) is assembled
 # for gfx1010, decoded by xmem's decoder (native_cs_census --raw), rewritten
 # for RDNA 3.5 (rdna3.py), packed (pack.py) and run by the harness through
-# RADV's native path (patches/mesa-native-cs.patch, built into
-# deps/mesa-inst-native) in wave32 and wave64; the harness checks every
+# RADV's native path (in patches/mesa.patch, the game's
+# deps/mesa-inst) in wave32 and wave64; the harness checks every
 # thread against the CPU.
 # usage: run.sh OUTDIR    (pause the benchmark queue first: a hang resets the GPU)
 set -e
@@ -78,7 +78,7 @@ for wave in 32 64; do
   awk -v key="$key" '/OpDecorate/ && !done { print "OpModuleProcessed \"radv.native:" key "\""; done = 1 } { print }' \
     "$out/stub.spvasm" > "$out/stub-$key.spvasm"
   spirv-as --target-env vulkan1.3 "$out/stub-$key.spvasm" -o "$out/stub-$key.spv"
-  VK_ICD_FILENAMES=$root/deps/mesa-inst-native/share/vulkan/icd.d/radeon_icd.x86_64.json \
+  VK_ICD_FILENAMES=$root/deps/mesa-inst/share/vulkan/icd.d/radeon_icd.x86_64.json \
   RADV_NATIVE_DIR=$out/native-dir MESA_SHADER_CACHE_DISABLE=true \
     timeout 60 "$out/harness" "$out/stub-$key.spv" $wave 4096
 done

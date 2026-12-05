@@ -67,8 +67,8 @@ The changes to Mesa, vkd3d-proton and Wine are in `patches/`.
 
 - Edit under `deps/<name>`, rebuild with `./setup.sh <name>`, and save with
   `tools/patch.sh <name>`.
-- `patches/mesa-native-cs.patch` is the experimental native compute path. It
-  applies on top of `patches/mesa.patch`, and `setup.sh` does not apply it.
+- `patches/mesa.patch` includes the experimental native compute path. It does
+  nothing unless `RADV_NATIVE_DIR` is set.
 
 ## Repacks and third-party distributions
 

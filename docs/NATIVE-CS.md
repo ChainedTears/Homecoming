@@ -51,8 +51,9 @@ through. That function derives `COMPUTE_PGM_RSRC1/2/3` from the binary's config 
 are used, wave size). After that, everything is unchanged: `radv_shader_create`, upload,
 register emission, user-SGPR emission and dispatch.
 
-**The prototype** is `patches/mesa-native-cs.patch`. Apply it on top of `patches/mesa.patch`;
-it has no code comments, per Mesa's rules. It works like this:
+**The prototype** is part of `patches/mesa.patch` (it began as a separate
+`mesa-native-cs.patch`); it has no code comments, per Mesa's rules, and does nothing unless
+`RADV_NATIVE_DIR` is set. It works like this:
 
 - **Marker.** The stub SPIR-V names the program with
   `OpModuleProcessed "radv.native:<16 hex>"`. spirv_to_nir ignores that instruction, so the
@@ -238,7 +239,7 @@ Title textures are also laid out for the console's tiling (pipe count). Console 
 |---|---|
 | ISA census, time-weighted (`examples/native_cs_census.rs`) | done |
 | RDNA 2 → RDNA 3.5 rewriter (`tools/native/rdna3.py`) | done; 2,664 / 2,682 programs |
-| RADV native compute path (`patches/mesa-native-cs.patch`) | done; separate build `deps/mesa-inst-native`, the game's RADV untouched |
+| RADV native compute path (in `patches/mesa.patch`) | done; in the game's RADV since 2026-12-04, inert unless `RADV_NATIVE_DIR` is set |
 | End-to-end GPU test, wave32 + wave64 (`tools/native/test/`) | 0 wrong of 262,144 threads each |
 | One costly title program run natively in the game, compared, timed | **not done**: needs section 3 (resolve step, user-data block, a vkd3d interop for raw descriptors) |
 
@@ -295,6 +296,18 @@ The costliest translated programs, compared with their console code:
 - **Two compute backends.** Native and translated programs must agree on everything xmem tracks
   per dispatch: views written, barriers, record lookups.
 
+## Plan to a first measurement (2026-12-04)
+
+Stop after M4 and report; the decision to scale up is taken then.
+
+| # | Milestone | Done when |
+|---|---|---|
+| M0 | The native path in the game's RADV (inert unless `RADV_NATIVE_DIR` is set); profile `34fb51b8a0312e82` as translated; record its dispatches and the table entries it reads | the game runs as before; a GPU time to compare with |
+| M1 | Descriptor spike: how native code gets host descriptors (A: per-dispatch copy into a native table; B: index vkd3d's descriptor-buffer heap); where the tables' high halves come from | a test kernel in the game process reads a texture through a descriptor resolved from a record |
+| M2 | `34fb51b8a0312e82` native in the game behind `VICTORY_NATIVE_CS`: stub through vkd3d's shader override, user-data block, resolve step | it runs in a frame without a GPU reset |
+| M3 | Correctness: the translation into a shadow copy, the native program into the real output, compared per dispatch; a soak in the benchmark harness | outputs agree; no resets |
+| M4 | GPU time, native against translated, for `34fb51b8a0312e82` and `512416d975ace48b` | numbers reported |
+
 ## Next step
 
 Run `34fb51b8a0312e82` natively in the game behind a switch, with:
@@ -313,6 +326,6 @@ vkd3d's timestamp profile.
 - `tools/native/rdna3.py`: the rewriter
 - `tools/native/pack.py`: RADV's file format
 - `tools/native/test/run.sh`, `harness.c`: the GPU test
-- `patches/mesa-native-cs.patch`: RADV, on top of `patches/mesa.patch`
+- `patches/mesa.patch`: RADV's native path (`radv_pipeline_compute.c`, `radv_shader.c`)
 
 Game-derived outputs (census tables, exports, rewritten programs) stay in `local/native/`.

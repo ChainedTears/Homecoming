@@ -180,6 +180,23 @@ index 56d2e23..7bd8e5f 100644
     for (unsigned i = 0; i < type_count; ++i) {
        if (pdev->memory_flags[i] & RADEON_FLAG_32BIT)
           pdev->memory_types_32bit |= BITFIELD_BIT(i);
+diff --git a/src/amd/vulkan/radv_pipeline_compute.c b/src/amd/vulkan/radv_pipeline_compute.c
+index 5770fc4..998fe27 100644
+--- a/src/amd/vulkan/radv_pipeline_compute.c
++++ b/src/amd/vulkan/radv_pipeline_compute.c
+@@ -113,6 +113,12 @@ radv_compile_cs(const struct radv_compiler_info *compiler_info, struct radv_shad
+    /* Postprocess NIR. */
+    radv_postprocess_nir(compiler_info, NULL, cs_stage);
+ 
++   struct radv_shader_binary *native = radv_native_cs_binary(compiler_info, cs_stage);
++   if (native) {
++      dbg->stages = 1 << MESA_SHADER_COMPUTE;
++      return native;
++   }
++
+    dbg->dump_shader = radv_can_dump_shader(compiler_info, cs_stage->nir);
+    bool dump_nir = dbg->dump_shader && compiler_info->debug.dump_nir;
+ 
 diff --git a/src/amd/vulkan/radv_radeon_winsys.h b/src/amd/vulkan/radv_radeon_winsys.h
 index e200bcb..f50274d 100644
 --- a/src/amd/vulkan/radv_radeon_winsys.h
@@ -197,7 +214,7 @@ index e200bcb..f50274d 100644
     void (*ctx_destroy)(struct radeon_winsys_ctx *ctx);
  
 diff --git a/src/amd/vulkan/radv_shader.c b/src/amd/vulkan/radv_shader.c
-index a47775a..cfd6520 100644
+index a47775a..2ef2e6f 100644
 --- a/src/amd/vulkan/radv_shader.c
 +++ b/src/amd/vulkan/radv_shader.c
 @@ -472,6 +472,17 @@ ycbcr_conversion_lookup(const void *data, uint32_t set, uint32_t binding, uint32
@@ -228,6 +245,183 @@ index a47775a..cfd6520 100644
        const struct nir_lower_sysvals_to_varyings_options sysvals_to_varyings = {
           .point_coord = true,
           .primitive_id = nir->info.stage == MESA_SHADER_FRAGMENT,
+@@ -3520,6 +3534,162 @@ radv_set_stage_key_robustness(const struct vk_pipeline_robustness_state *rs, mes
+       key->vertex_robustness1 = 1u;
+ }
+ 
++struct radv_native_cs_header {
++   uint32_t magic;
++   uint32_t version;
++   uint32_t num_sgprs;
++   uint32_t num_vgprs;
++   uint32_t lds_bytes;
++   uint32_t float_mode;
++   uint32_t user_sgprs;
++   uint32_t rsrc2;
++   uint32_t wave64;
++   uint32_t code_bytes;
++};
++
++static bool
++radv_native_cs_key(const struct radv_shader_stage *stage, char key[17])
++{
++   const uint32_t *w = (const uint32_t *)stage->spirv.data;
++   const unsigned count = stage->spirv.size / 4;
++   static const char prefix[] = "radv.native:";
++
++   for (unsigned i = 5; i < count;) {
++      const unsigned op = w[i] & 0xffff;
++      const unsigned len = w[i] >> 16;
++      if (!len || i + len > count)
++         return false;
++      if (op == 330 && (len - 1) * 4 >= sizeof(prefix) - 1 + 16) {
++         const char *str = (const char *)&w[i + 1];
++         if (!strncmp(str, prefix, sizeof(prefix) - 1)) {
++            memcpy(key, str + sizeof(prefix) - 1, 16);
++            key[16] = 0;
++            return true;
++         }
++      }
++      i += len;
++   }
++   return false;
++}
++
++static unsigned
++radv_native_arg_reg(const struct radv_shader_args *args, struct ac_arg arg)
++{
++   return args->ac.args[arg.arg_index].offset;
++}
++
++struct radv_shader_binary *
++radv_native_cs_binary(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stage)
++{
++   const char *dir = getenv("RADV_NATIVE_DIR");
++   char key[17];
++   if (!dir || stage->stage != MESA_SHADER_COMPUTE || !radv_native_cs_key(stage, key))
++      return NULL;
++
++   char path[4096];
++   snprintf(path, sizeof(path), "%s/%s.bin", dir, key);
++   FILE *f = fopen(path, "rb");
++   if (!f)
++      return NULL;
++   struct radv_native_cs_header h;
++   uint32_t *body = NULL;
++   bool ok = fread(&h, sizeof(h), 1, f) == 1 && h.magic == 0x53434e52 && h.version == 1 && !(h.code_bytes & 3) &&
++             h.code_bytes && h.user_sgprs <= 32;
++   if (ok) {
++      body = malloc(h.code_bytes);
++      ok = body && fread(body, h.code_bytes, 1, f) == 1;
++   }
++   fclose(f);
++
++   const struct radv_shader_args *args = &stage->args;
++   const unsigned wave = h.wave64 ? 64 : 32;
++   ok = ok && stage->info.wave_size == wave && args->ac.local_invocation_ids_packed.used;
++   for (unsigned i = 0; ok && i < 3; i++)
++      ok = args->ac.workgroup_ids[i].used;
++   if (!ok) {
++      fprintf(stderr, "radv: native compute %s not used\n", key);
++      free(body);
++      return NULL;
++   }
++
++   uint32_t pro[64];
++   unsigned n = 0;
++#define MOV(d, s) pro[n++] = 0xbe800000u | (d) << 16 | (s)
++   if ((args->ac.inline_push_const_mask & 3) == 3) {
++      MOV(100, radv_native_arg_reg(args, args->ac.inline_push_consts[0]));
++      MOV(101, radv_native_arg_reg(args, args->ac.inline_push_consts[1]));
++   } else if (args->ac.push_constants.used) {
++      const unsigned pc = radv_native_arg_reg(args, args->ac.push_constants);
++      pro[n++] = 0xf4040000u | 100 << 6 | pc >> 1;
++      pro[n++] = 0xf8000000u;
++   } else {
++      free(body);
++      return NULL;
++   }
++   for (unsigned i = 0; i < 3; i++)
++      MOV(102 + i, radv_native_arg_reg(args, args->ac.workgroup_ids[i]));
++   if (args->ac.tg_size.used)
++      MOV(105, radv_native_arg_reg(args, args->ac.tg_size));
++   pro[n++] = 0xbf89fc07u;
++   for (unsigned base = 0; base < h.user_sgprs; base += 16) {
++      pro[n++] = 0xf4100000u | base << 6 | 100 >> 1;
++      pro[n++] = 0xf8000000u | (base * 4);
++   }
++   pro[n++] = 0xbf89fc07u;
++   unsigned next = h.user_sgprs;
++   for (unsigned i = 0; i < 3; i++) {
++      if (h.rsrc2 & (1u << (7 + i)))
++         MOV(next++, 102 + i);
++   }
++   if (h.rsrc2 & (1u << 10))
++      MOV(next++, 105);
++#undef MOV
++   const unsigned tid = h.rsrc2 >> 11 & 3;
++   if (tid >= 2) {
++      pro[n++] = 0xd6100002u;
++      pro[n++] = 0x02292900u;
++   }
++   if (tid >= 1) {
++      pro[n++] = 0xd6100001u;
++      pro[n++] = 0x02291500u;
++   }
++   pro[n++] = 0x360000ffu;
++   pro[n++] = 0x000003ffu;
++
++   const unsigned code_size = n * 4 + h.code_bytes;
++   const size_t size = sizeof(struct radv_shader_binary_legacy) + code_size;
++   struct radv_shader_binary_legacy *bin = calloc(size, 1);
++   if (!bin) {
++      free(body);
++      return NULL;
++   }
++   bin->base.type = RADV_BINARY_TYPE_LEGACY;
++   bin->base.total_size = size;
++   bin->code_size = code_size;
++   bin->exec_size = code_size;
++   struct radv_shader_binary_layout layout = radv_shader_binary_get_layout(bin);
++   memcpy(layout.code, pro, n * 4);
++   memcpy((uint8_t *)layout.code + n * 4, body, h.code_bytes);
++   free(body);
++
++   struct ac_shader_config *config = &bin->base.config;
++   config->num_sgprs = MAX2(h.num_sgprs, 106);
++   config->num_vgprs = MAX2(h.num_vgprs, 3);
++   config->float_mode = h.float_mode;
++   config->lds_size = h.lds_bytes;
++   config->wgp_mode = radv_should_use_wgp_mode(compiler_info->ac->gfx_level, MESA_SHADER_COMPUTE, &stage->info);
++   config->mem_ordered = compiler_info->ac->gfx_level < GFX12;
++   bin->base.info = stage->info;
++
++   if (!radv_postprocess_binary_config(compiler_info, &bin->base, args)) {
++      free(bin);
++      return NULL;
++   }
++   fprintf(stderr, "radv: native compute %s: %u prologue + %u bytes, %u VGPRs, %u SGPRs, wave%u\n", key, n * 4,
++           h.code_bytes, config->num_vgprs, config->num_sgprs, wave);
++   return &bin->base;
++}
++
+ struct radv_shader_binary *
+ radv_shader_nir_to_asm(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *pl_stage,
+                        struct nir_shader *const *shaders, int shader_count,
+diff --git a/src/amd/vulkan/radv_shader.h b/src/amd/vulkan/radv_shader.h
+index b4e89f9..d0d8472 100644
+--- a/src/amd/vulkan/radv_shader.h
++++ b/src/amd/vulkan/radv_shader.h
+@@ -685,6 +685,9 @@ struct radv_shader_binary *radv_shader_nir_to_asm(const struct radv_compiler_inf
+                                                   struct radv_shader_stage *pl_stage, struct nir_shader *const *shaders,
+                                                   int shader_count, const struct radv_graphics_state_key *gfx_state);
+ 
++struct radv_shader_binary *radv_native_cs_binary(const struct radv_compiler_info *compiler_info,
++                                                 struct radv_shader_stage *stage);
++
+ void radv_shader_dump_asm(const struct radv_compiler_info *compiler_info, struct radv_shader_debug_info *debug,
+                           const struct radv_shader_binary *binary, const struct radv_shader_info *info);
+ 
 diff --git a/src/amd/vulkan/radv_um.h b/src/amd/vulkan/radv_um.h
 new file mode 100644
 index 0000000..ec14814
