@@ -60,7 +60,7 @@ SLOT_MASK = (1 << 20) - 1
 # Word 3 of a raw buffer descriptor on gfx11 (RADV's storage buffer descriptor on the 8060S).
 RAW_WORD3 = 0x30016FAC
 
-LOAD = re.compile(r"^s_load_dwordx(4|8) s\[(\d+):(\d+)\], s\[(\d+):(\d+)\], (0x[0-9a-f]+|\d+|null)$")
+LOAD = re.compile(r"^s_load_dwordx(4|8) s\[(\d+):(\d+)\], s\[(\d+):(\d+)\], (0x[0-9a-f]+|\d+|null|s\d+)(?: offset:(0x[0-9a-f]+|\d+))?$")
 SGPR = re.compile(r"\bs\[(\d+):(\d+)\]|\bs(\d+)\b")
 
 
@@ -74,14 +74,83 @@ def max_sgpr(texts):
     return top
 
 
-def record_address(base, imm, ta, tb):
-    """Ta:Tb = the card address of the record at title address s[base] + imm."""
-    return [
+def record_address(base, imm, ta, tb, soff=None):
+    """Ta:Tb = the card address of the record at title address s[base] + imm
+    (+ s[soff])."""
+    out = [
         f"s_add_u32 s{ta}, s{base}, {imm}",
         f"s_addc_u32 s{tb}, 0, 0",
+    ]
+    if soff is not None:
+        out += [f"s_add_u32 s{ta}, s{ta}, s{soff}", f"s_addc_u32 s{tb}, s{tb}, 0"]
+    return out + [
         f"s_add_u32 s{ta}, s{ta}, 0x{HOLES['title_lo']:08x}",
         f"s_addc_u32 s{tb}, s{tb}, 0x{HOLES['title_hi']:08x}",
     ]
+
+
+PLACE_MIX = [0x9E3779B1, 0x85EBCA77, 0x2C1B3C6D, 0x7FEB352D, 0x846CA68B, 0xC2B2AE3D]
+
+
+def typed_buffer(d, base, imm, t, soff=None):
+    """The host's descriptor of the typed buffer view whose record is at
+    s[base] + imm (+ s[soff]), into s[d:d+3]: its slot from the places its key
+    hashes to (its record carries its range, not its places), then the
+    view's descriptor from vkd3d-proton's heap. Temporaries s[t:t+7]."""
+    ta, tb, ts, slot = t, t + 1, t + 2, t + 3
+    e = t + 4
+    a, b, c, dd, ee, f = (f"0x{m:08x}" for m in PLACE_MIX)
+    out = [f"s_cselect_b32 s{ts}, 1, 0"]
+    out += record_address(base, imm, ta, tb, soff)
+    out += [
+        f"s_load_dwordx4 s[{d}:{d + 3}], s[{ta}:{tb}], 0x0",
+        "s_waitcnt lgkmcnt(0)",
+        # d: tag, key first, key second, word; the key's two places (`record_places`)
+        f"s_mul_i32 s{e}, s{d + 1}, {a}",
+        f"s_mul_i32 s{e + 1}, s{d + 2}, {b}",
+        f"s_xor_b32 s{e}, s{e}, s{e + 1}",
+        f"s_lshr_b32 s{e + 1}, s{e}, 15",
+        f"s_xor_b32 s{e}, s{e}, s{e + 1}",
+        f"s_mul_i32 s{e}, s{e}, {c}",
+        f"s_lshr_b32 s{e + 1}, s{d + 1}, 16",
+        f"s_xor_b32 s{e + 1}, s{d + 1}, s{e + 1}",
+        f"s_mul_i32 s{e + 1}, s{e + 1}, {dd}",
+        f"s_mul_i32 s{e + 2}, s{d + 2}, {ee}",
+        f"s_add_u32 s{e + 1}, s{e + 1}, s{e + 2}",
+        f"s_lshr_b32 s{e + 2}, s{e + 1}, 15",
+        f"s_xor_b32 s{e + 1}, s{e + 1}, s{e + 2}",
+        f"s_mul_i32 s{e + 1}, s{e + 1}, {f}",
+        f"s_lshr_b32 s{e}, s{e}, 10",
+        f"s_lshl_b32 s{e}, s{e}, 4",
+        f"s_lshr_b32 s{d + 3}, s{e + 1}, 10",
+        f"s_lshl_b32 s{d + 3}, s{d + 3}, 4",
+        f"s_add_u32 s{ta}, s{e}, 0x{HOLES['places_lo']:08x}",
+        f"s_addc_u32 s{tb}, 0x{HOLES['places_hi']:08x}, 0",
+        f"s_load_dwordx4 s[{e}:{e + 3}], s[{ta}:{tb}], 0x0",
+        "s_waitcnt lgkmcnt(0)",
+        f"s_cmp_eq_u32 s{e}, s{d + 1}",
+        f"s_cselect_b32 s{slot}, s{e + 2}, 0",
+        f"s_cmp_eq_u32 s{e + 1}, s{d + 2}",
+        f"s_cselect_b32 s{slot}, s{slot}, 0",
+        f"s_add_u32 s{ta}, s{d + 3}, 0x{HOLES['places_lo']:08x}",
+        f"s_addc_u32 s{tb}, 0x{HOLES['places_hi']:08x}, 0",
+        f"s_load_dwordx4 s[{e}:{e + 3}], s[{ta}:{tb}], 0x0",
+        "s_waitcnt lgkmcnt(0)",
+        f"s_cmp_eq_u32 s{e}, s{d + 1}",
+        f"s_cselect_b32 s{e + 2}, s{e + 2}, 0",
+        f"s_cmp_eq_u32 s{e + 1}, s{d + 2}",
+        f"s_cselect_b32 s{e + 2}, s{e + 2}, 0",
+        f"s_or_b32 s{slot}, s{slot}, s{e + 2}",
+        f"s_and_b32 s{slot}, s{slot}, 0x{SLOT_MASK:x}",
+        f"s_cmp_eq_u32 s{d}, 0x{RECORD_TAG:08x}",
+        f"s_cselect_b32 s{slot}, s{slot}, 0",
+        f"s_mul_i32 s{ta}, s{slot}, 0x{HOLES['heap_stride']:08x}",
+        f"s_add_u32 s{ta}, s{ta}, 0x{HOLES['heap_lo']:08x}",
+        f"s_addc_u32 s{tb}, 0x{HOLES['heap_hi']:08x}, 0",
+        f"s_load_dwordx4 s[{d}:{d + 3}], s[{ta}:{tb}], 0x0",
+        f"s_cmp_lg_u32 s{ts}, 0",
+    ]
+    return out
 
 
 def dump(regs, word, t):
@@ -94,12 +163,12 @@ def dump(regs, word, t):
     return out
 
 
-def texture(d, base, imm, t, debug=False):
+def texture(d, base, imm, t, debug=False, soff=None):
     """The host's descriptor of the texture whose record is at s[base] + imm,
     into s[d:d+7]. Temporaries s[t:t+7] (t a multiple of 4)."""
     ta, tb, ts, c = t, t + 1, t + 2, t + 4
     out = [f"s_cselect_b32 s{ts}, 1, 0"]
-    out += record_address(base, imm, ta, tb)
+    out += record_address(base, imm, ta, tb, soff)
     out += [
         f"s_load_dwordx8 s[{d}:{d + 7}], s[{ta}:{tb}], 0x0",
         "s_waitcnt lgkmcnt(0)",
@@ -149,7 +218,7 @@ RANGE_MARK = int.from_bytes(b"vRNG", "little")
 RANGE_HIGH = 20
 
 
-def constant_buffer(d, base, imm, t, debug=False):
+def constant_buffer(d, base, imm, t, debug=False, soff=None):
     """A raw buffer descriptor of the buffer whose record is at s[base] + imm,
     into s[d:d+3], as a translated shader finds its bytes (`record_carried`):
     a constant buffer's record names its title address and size; any other
@@ -157,7 +226,7 @@ def constant_buffer(d, base, imm, t, debug=False):
     ta, tb, ts, kind = t, t + 1, t + 2, t + 3
     w4, w5, w6, w7 = t + 4, t + 5, t + 6, t + 7
     out = [f"s_cselect_b32 s{ts}, 1, 0"]
-    out += record_address(base, imm, ta, tb)
+    out += record_address(base, imm, ta, tb, soff)
     out += [
         f"s_load_dwordx4 s[{d}:{d + 3}], s[{ta}:{tb}], 0x0",
         f"s_load_dwordx4 s[{w4}:{w7}], s[{ta}:{tb}], 0x10",
@@ -201,7 +270,9 @@ def constant_buffer(d, base, imm, t, debug=False):
 
 
 IMAGE = re.compile(r"^image_")
-SBUFFER = re.compile(r"^s_buffer_load_")
+# Buffer instructions that read the bytes as they are (the descriptor's format unused).
+RAW = re.compile(r"^(s_buffer_load_|buffer_(load|store)_(dword|byte|short|ubyte|sbyte|ushort|sshort)|tbuffer_)")
+TYPED = re.compile(r"^buffer_(load|store)_format_")
 
 
 def plan(p, texts):
@@ -225,8 +296,8 @@ def plan(p, texts):
             raise ValueError(f"scalar load at {off:x} the tracker did not see")
         param = site["param"]
         layout = p["layout"].get(param) if param is not None else None
-        if layout is None or layout["root"] != "Table" or site["computed"]:
-            raise ValueError(f"load at {off:x}: not a table at a fixed offset ({layout and layout['root']})")
+        if layout is None or layout["root"] not in ("Table", "ResourceHeap"):
+            raise ValueError(f"load at {off:x}: not from a table or the heap ({layout and layout['root']})")
         uses = site["uses"]
         if not uses:
             raise ValueError(f"load at {off:x}: data, not a descriptor")
@@ -234,15 +305,24 @@ def plan(p, texts):
         if not m:
             raise ValueError(f"load at {off:x}: {text}")
         width, d, base, imm = int(m.group(1)), int(m.group(2)), int(m.group(4)), m.group(6)
+        soff = None
+        if imm.startswith("s"):
+            soff, imm = int(imm[1:]), m.group(7) or "0"
         imm = "0" if imm == "null" else imm
+        if site["computed"] and soff is None:
+            raise ValueError(f"load at {off:x}: a computed address in the base registers")
+        g = DEBUG is not None and off in DEBUG
         if width == 8 and all(IMAGE.match(u) for u in uses):
-            replace[off] = lambda _t, d=d, b=base, i=imm, g=(DEBUG is not None and off in DEBUG): texture(d, b, i, t, g)
-        elif width == 4 and all(SBUFFER.match(u) for u in uses):
-            replace[off] = lambda _t, d=d, b=base, i=imm, g=(DEBUG is not None and off in DEBUG): \
-                constant_buffer(d, b, i, t, g)
+            replace[off] = lambda _t, d=d, b=base, i=imm, g=g, o=soff: texture(d, b, i, t, g, o)
+        elif width == 4 and all(RAW.match(u) for u in uses):
+            replace[off] = lambda _t, d=d, b=base, i=imm, g=g, o=soff: constant_buffer(d, b, i, t, g, o)
+        elif width == 4 and all(RAW.match(u) or TYPED.match(u) for u in uses) and any(TYPED.match(u) for u in uses):
+            if any(RAW.match(u) for u in uses):
+                raise ValueError(f"load at {off:x}: a buffer read both typed and raw")
+            replace[off] = lambda _t, d=d, b=base, i=imm, o=soff: typed_buffer(d, b, i, t, o)
         else:
             raise ValueError(f"load at {off:x}: x{width} used by {','.join(sorted(set(uses)))}")
-        tables.add(layout["user"])
+        tables.add((layout["root"], layout["user"]))
     if DEBUG is not None:
         first = next(o for o, _, n, _ in p["insts"] if n != "v_nop")
         inner = replace.get(first)
@@ -286,7 +366,7 @@ def main():
         json.dump(meta, open(base + ".json", "w"), indent=1)
         with open(base + ".meta", "w") as m:
             m.write(f"wave64 {int(p['w64'])}\nvgprs {meta['vgprs']}\nsgprs {sgprs}\nrsrc2 {rsrc2}\n")
-            m.write(f"tables {' '.join(map(str, tables))}\n")
+            m.write(f"tables {' '.join(f'{r}@{u}' for r, u in tables)}\n")
             for name, at in holes.items():
                 m.write(f"hole {name} {' '.join(map(str, at))}\n")
         print(f"{p['hash']}: {len(replace)} descriptor loads resolved, {len(code)} bytes, "

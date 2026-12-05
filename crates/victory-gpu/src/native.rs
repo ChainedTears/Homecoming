@@ -111,6 +111,14 @@ fn heap_place(heap: &ID3D12DescriptorHeap) -> Option<HeapPlace> {
     (place.va != 0).then_some(place)
 }
 
+/// The root layout of a container's compute program.
+fn layout_of(container: &[u8]) -> Option<Vec<victory_shader::native::RootParam>> {
+    let c = victory_shader::Container::parse(container).ok()?;
+    let part = c.part(victory_shader::FourCC::DXIL).or(c.part(victory_shader::FourCC::ACCC))?;
+    let programs = victory_shader::native_programs(part.data).ok()?;
+    programs.into_iter().find(|p| p.stage == victory_shader::HwStage::Cs).map(|p| p.layout)
+}
+
 struct Meta {
     wave64: bool,
     vgprs: u32,
@@ -224,13 +232,36 @@ fn make_stub(
     let push = root_push(root).ok_or("the host does not say where root constants lie")?;
     let base = *push.get(param as usize).filter(|&&p| p != u32::MAX).ok_or("user data is no root constants")?;
     let user_sgprs = (meta.rsrc2 >> 1) & 31;
+    let layout = layout_of(shader.container()).ok_or("no root layout")?;
+    let space = victory_shader::emit::RECORDS_SPACE;
+    let word = |root: RootType, slot: u8, dword: u32| {
+        t.host
+            .user_data
+            .iter()
+            .find(|u| u.root == root && u.slot == slot && u.dword == dword)
+            .map(|u| base + u.index)
+    };
     let mut map = Vec::new();
     for k in 0..user_sgprs {
-        let entry = match t.host.user_data.iter().find(|u| u.index == k) {
-            Some(u) if u.root == RootType::Table => [base + k, victory_shader::emit::RECORDS_SPACE],
-            Some(u) if u.root == RootType::Constants => [base + k, 0],
-            Some(_) => return Err("a user SGPR of the host's own"),
+        let rp = layout
+            .iter()
+            .find(|p| p.sgprs > 0 && (u32::from(p.user_data)..u32::from(p.user_data) + p.sgprs).contains(&k));
+        let entry = match rp {
             None => [u32::MAX, 0],
+            Some(p) => {
+                let dword = k - u32::from(p.user_data);
+                match p.root {
+                    RootType::Table => word(RootType::Table, p.slot, dword).map_or([u32::MAX, 0], |w| [w, space]),
+                    RootType::Constants => word(RootType::Constants, p.slot, dword).map_or([u32::MAX, 0], |w| [w, 0]),
+                    // The view heap's title address, which the translation reads as the host's
+                    // USER_RECORDS word (4 MiB below it).
+                    RootType::ResourceHeap => word(RootType::Other(victory_shader::emit::USER_RECORDS), p.slot, 0)
+                        .ok_or("the translation reads no records word for the heap")
+                        .map(|w| [w, space])?,
+                    RootType::SamplerHeap => [u32::MAX, 0],
+                    _ => return Err("a user SGPR of a root parameter native programs do not take"),
+                }
+            }
         };
         map.extend(entry);
     }

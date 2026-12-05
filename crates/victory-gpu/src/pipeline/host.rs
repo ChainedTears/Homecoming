@@ -805,7 +805,8 @@ impl HostPipeline {
             };
             tracing::info!(?shaders, "host pipeline");
             crate::host::name(&pso, || format!("{shaders:?}"));
-            let native = bound.first().and_then(|stage| {
+            // (Not for a shader that reports the pages it writes: native code does not.)
+            let native = bound.first().filter(|stage| stage.page_param.is_none()).and_then(|stage| {
                 crate::native::stub(&host.device, &root, &stage.shader, stage.translated(), stage.user_data)
             });
             #[cfg(feature = "diagnostics")]
