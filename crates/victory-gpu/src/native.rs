@@ -261,8 +261,16 @@ fn make_stub(
     // SAFETY: the description points at live data.
     let pso: ID3D12PipelineState =
         unsafe { device.CreateComputePipelineState(&desc) }.map_err(|_| "the host refused the stub pipeline")?;
+    // As vkd3d-proton names a shader (its timestamp profile, its logs).
+    let fnv1 = |bytes: &[u8]| {
+        bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
+            h.wrapping_mul(0x0000_0100_0000_01b3) ^ u64::from(b)
+        })
+    };
     tracing::info!(
         hash = %shader.hash,
+        translation = format_args!("{:016x}", fnv1(&t.host.dxil)),
+        stub = format_args!("{:016x}", fnv1(&marked.dxil)),
         key = format_args!("{key:016x}"),
         title = format_args!("{title:#x}"),
         places = format_args!("{places:#x}"),
@@ -273,4 +281,313 @@ fn make_stub(
         "native compute: the console's program runs in the translation's place"
     );
     Ok(pso)
+}
+
+/// `VICTORY_NATIVE_CHECK=<n>`: the first `n` dispatches of native programs
+/// (from frame `VICTORY_NATIVE_CHECK_AT` on, default 300) run twice on the
+/// same input, translated then native, and what each wrote is compared
+/// (logged as "native compute: check").
+pub(crate) fn check_now() -> bool {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LEFT: OnceLock<AtomicU64> = OnceLock::new();
+    static AT: OnceLock<u64> = OnceLock::new();
+    let left = LEFT.get_or_init(|| {
+        AtomicU64::new(std::env::var("VICTORY_NATIVE_CHECK").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0))
+    });
+    if left.load(Ordering::Relaxed) == 0 {
+        return false;
+    }
+    let at = *AT.get_or_init(|| {
+        std::env::var("VICTORY_NATIVE_CHECK_AT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(300)
+    });
+    if crate::frame::current() < at {
+        return false;
+    }
+    left.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok()
+}
+
+/// What a dispatch writes, for [`check`]: title memory (start, length), or
+/// a title texture (its host copy).
+pub(crate) enum Target {
+    Range(u64, u64),
+    Texture(usize),
+}
+
+enum Place {
+    /// A mirror of title memory, the offset in it, and the length.
+    Mirror(windows::Win32::Graphics::Direct3D12::ID3D12Resource, u64, u64),
+    /// A title texture and its host copy.
+    Texture(usize, windows::Win32::Graphics::Direct3D12::ID3D12Resource),
+}
+
+/// Runs a dispatch of `p` (its state bound but the pipeline) twice, the
+/// translation's then the native program's, on the same contents of what it
+/// writes (`written`), and compares what each left there. The native
+/// program's result stays.
+pub(crate) fn check(
+    list: &crate::host::HostList,
+    p: &crate::pipeline::host::HostPipeline,
+    written: &[Target],
+    dispatch: impl Fn(),
+) {
+    use crate::host::transition;
+    use windows::Win32::Graphics::Direct3D12::*;
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
+    let (Some(native), Some(host)) = (&p.native, crate::host::host()) else {
+        dispatch();
+        return;
+    };
+    let l = &list.list;
+    let mut places = Vec::new();
+    let mut seen = Vec::new();
+    for t in written {
+        match *t {
+            Target::Range(start, len) if len > 0 && !seen.contains(&(start, len)) => {
+                seen.push((start, len));
+                if let Some((m, offset)) = crate::um::mirror_at(start, len) {
+                    places.push(Place::Mirror(m, offset, len));
+                }
+            }
+            Target::Texture(r) if !seen.contains(&(r as u64, 0)) => {
+                seen.push((r as u64, 0));
+                if let Some(h) = crate::resource::host_resource(r as crate::object::This) {
+                    places.push(Place::Texture(r, h.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+    let buffer = |kind: D3D12_HEAP_TYPE, len: u64| -> Option<ID3D12Resource> {
+        let heap = D3D12_HEAP_PROPERTIES { Type: kind, ..Default::default() };
+        let desc = D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+            Width: len,
+            Height: 1,
+            DepthOrArraySize: 1,
+            MipLevels: 1,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+            ..Default::default()
+        };
+        let mut made: Option<ID3D12Resource> = None;
+        // SAFETY: plain buffer creation.
+        unsafe {
+            host.device
+                .CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, None, &mut made)
+                .ok()?;
+        }
+        made
+    };
+    // Per place: a copy to restore from, and the bytes each run leaves
+    // (textures: every subresource at its copyable footprint).
+    struct Kept {
+        saved: ID3D12Resource,
+        a: ID3D12Resource,
+        b: ID3D12Resource,
+        bytes: u64,
+        footprints: Vec<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>,
+    }
+    let mut kept = Vec::new();
+    let mut total = 0u64;
+    for place in &places {
+        let k = match place {
+            Place::Mirror(_, _, len) => (|| {
+                Some(Kept {
+                    saved: buffer(D3D12_HEAP_TYPE_DEFAULT, *len)?,
+                    a: buffer(D3D12_HEAP_TYPE_READBACK, *len)?,
+                    b: buffer(D3D12_HEAP_TYPE_READBACK, *len)?,
+                    bytes: *len,
+                    footprints: Vec::new(),
+                })
+            })(),
+            Place::Texture(_, h) => (|| {
+                // SAFETY: a live texture.
+                let desc = unsafe { h.GetDesc() };
+                let n = u32::from(desc.MipLevels) * u32::from(desc.DepthOrArraySize).max(1);
+                let mut footprints = vec![D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default(); n as usize];
+                let mut bytes = 0u64;
+                // SAFETY: arrays of `n`.
+                unsafe {
+                    host.device.GetCopyableFootprints(&desc, 0, n, 0, Some(footprints.as_mut_ptr()), None, None, Some(&mut bytes));
+                }
+                let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+                let mut saved: Option<ID3D12Resource> = None;
+                let plain = D3D12_RESOURCE_DESC { Flags: desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, ..desc };
+                // SAFETY: plain texture creation.
+                unsafe {
+                    host.device
+                        .CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &plain, D3D12_RESOURCE_STATE_COPY_DEST, None, &mut saved)
+                        .ok()?;
+                }
+                Some(Kept {
+                    saved: saved?,
+                    a: buffer(D3D12_HEAP_TYPE_READBACK, bytes)?,
+                    b: buffer(D3D12_HEAP_TYPE_READBACK, bytes)?,
+                    bytes,
+                    footprints,
+                })
+            })(),
+        };
+        let Some(k) = k else {
+            tracing::warn!("native compute: check without its copies");
+            dispatch();
+            return;
+        };
+        total += k.bytes;
+        kept.push(k);
+    }
+    if places.is_empty() || total > 768 << 20 {
+        tracing::info!(name = %p.name, places = places.len(), mb = total >> 20, "native compute: check skipped (nothing to compare, or too much)");
+        dispatch();
+        return;
+    }
+    let uav = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    let (src, dst) = (D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
+    // A title texture's host copy into state `to`, and back to where it was.
+    let texture_in = |r: usize, h: &ID3D12Resource, to: D3D12_RESOURCE_STATES, work: &dyn Fn()| {
+        let before = crate::resource::host_transition(r as crate::object::This, to.0 as u32)
+            .map_or(to.0 as u32, |(_, b)| b);
+        let before = D3D12_RESOURCE_STATES(before as i32);
+        // SAFETY: an open list; a live texture in `before`.
+        unsafe {
+            if before != to {
+                l.ResourceBarrier(&[transition(h, before, to)]);
+            }
+            work();
+            if before != to {
+                l.ResourceBarrier(&[transition(h, to, before)]);
+            }
+        }
+        crate::resource::host_transition(r as crate::object::This, before.0 as u32);
+    };
+    // What each place holds now, into `out` of its copies (0: saved, 1: a, 2: b).
+    let copy_out = |out: usize| {
+        for (place, k) in places.iter().zip(&kept) {
+            let to = [&k.saved, &k.a, &k.b][out];
+            match place {
+                Place::Mirror(m, offset, len) => unsafe {
+                    // SAFETY: an open list; live buffers, ranges inside them.
+                    l.ResourceBarrier(&[transition(m, uav, src)]);
+                    l.CopyBufferRegion(to, 0, m, *offset, *len);
+                    l.ResourceBarrier(&[transition(m, src, uav)]);
+                },
+                Place::Texture(r, h) => texture_in(*r, h, src, &|| unsafe {
+                    // SAFETY: an open list; live resources of one description,
+                    // or footprints of it.
+                    if out == 0 {
+                        l.CopyResource(to, h);
+                    } else {
+                        for (n, f) in k.footprints.iter().enumerate() {
+                            let dest = D3D12_TEXTURE_COPY_LOCATION {
+                                pResource: std::mem::transmute_copy(to),
+                                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: *f },
+                            };
+                            let source = D3D12_TEXTURE_COPY_LOCATION {
+                                pResource: std::mem::transmute_copy(h),
+                                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: n as u32 },
+                            };
+                            l.CopyTextureRegion(&dest, 0, 0, 0, &source, None);
+                        }
+                    }
+                }),
+            }
+        }
+    };
+    let global_uav = || unsafe {
+        // SAFETY: an open list.
+        l.ResourceBarrier(&[D3D12_RESOURCE_BARRIER {
+            Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
+            ..Default::default()
+        }]);
+    };
+    copy_out(0);
+    // SAFETY: an open list with the dispatch's state set.
+    unsafe { l.SetPipelineState(&p.pso) };
+    dispatch();
+    global_uav();
+    copy_out(1);
+    for (place, k) in places.iter().zip(&kept) {
+        match place {
+            Place::Mirror(m, offset, len) => unsafe {
+                // SAFETY: an open list; live buffers, ranges inside them.
+                l.ResourceBarrier(&[transition(m, uav, dst), transition(&k.saved, dst, src)]);
+                l.CopyBufferRegion(m, *offset, &k.saved, 0, *len);
+                l.ResourceBarrier(&[transition(m, dst, uav)]);
+            },
+            Place::Texture(r, h) => {
+                // SAFETY: an open list; a live texture.
+                unsafe { l.ResourceBarrier(&[transition(&k.saved, dst, src)]) };
+                texture_in(*r, h, dst, &|| unsafe {
+                    // SAFETY: as above.
+                    l.CopyResource(h, &k.saved);
+                });
+            }
+        }
+    }
+    // SAFETY: an open list with the dispatch's state set.
+    unsafe { l.SetPipelineState(native) };
+    dispatch();
+    global_uav();
+    copy_out(2);
+    let name = p.name.clone();
+    let frame = crate::frame::current();
+    let what: Vec<String> = places
+        .iter()
+        .map(|place| match place {
+            Place::Mirror(_, offset, len) => format!("memory+{offset:#x}:{len:#x}"),
+            // SAFETY: a live texture.
+            Place::Texture(r, h) => {
+                let d = unsafe { h.GetDesc() };
+                format!("texture {r:#x} {}x{} f{}", d.Width, d.Height, d.Format.0)
+            }
+        })
+        .collect();
+    list.after_gpu(move || {
+        let mut text = String::new();
+        let (mut words, mut differ, mut worst) = (0u64, 0u64, 0f32);
+        for (k, what) in kept.iter().zip(&what) {
+            let read = |r: &ID3D12Resource| -> Option<Vec<u8>> {
+                let mut data = std::ptr::null_mut();
+                // SAFETY: a read-back buffer of `bytes` the GPU is done with.
+                unsafe {
+                    r.Map(0, None, Some(&mut data)).ok()?;
+                    let v = std::slice::from_raw_parts(data.cast::<u8>(), k.bytes as usize).to_vec();
+                    r.Unmap(0, None);
+                    Some(v)
+                }
+            };
+            let (Some(x), Some(y)) = (read(&k.a), read(&k.b)) else {
+                continue;
+            };
+            let (mut n, mut first) = (0u64, None);
+            for (i, (p, q)) in x.chunks_exact(4).zip(y.chunks_exact(4)).enumerate() {
+                if p != q {
+                    n += 1;
+                    first.get_or_insert(i * 4);
+                    let (f, g) = (
+                        f32::from_le_bytes(p.try_into().expect("4")),
+                        f32::from_le_bytes(q.try_into().expect("4")),
+                    );
+                    if f.is_finite() && g.is_finite() {
+                        worst = worst.max((f - g).abs() / f.abs().max(g.abs()).max(1e-6));
+                    }
+                }
+            }
+            words += k.bytes / 4;
+            differ += n;
+            use std::fmt::Write;
+            let _ = write!(text, "; {what}: {n} of {}{}", k.bytes / 4, first.map_or(String::new(), |f| format!(" from {f:#x}")));
+        }
+        tracing::info!(
+            %name,
+            frame,
+            words,
+            differ,
+            worst_relative = worst,
+            places = %text,
+            "native compute: check, translated against native"
+        );
+    });
 }

@@ -4392,6 +4392,41 @@ impl State {
         }
     }
 
+    /// What a compute dispatch of `p` writes through its tables' views (for
+    /// `crate::native::check`): title textures, and title memory.
+    fn written_ranges(&self, p: &HostPipeline) -> Vec<crate::native::Target> {
+        use crate::descriptor::View;
+        let mut written = Vec::new();
+        let Some(stage) = p.stages.first() else {
+            return written;
+        };
+        for group in &stage.translated().tables.groups {
+            let Some(&Root::Table(table)) = self.roots_ref(true).get(usize::from(group.slot)) else {
+                continue;
+            };
+            if self.heap_of(table).is_some_and(|heap| heap.samplers()) {
+                continue;
+            }
+            for u in group.entries.iter().filter(|u| u.kind == ResourceType::Uav) {
+                let at = table + u64::from(u.table_offset_dwords) * 4;
+                match crate::descriptor::view(at) {
+                    Some(View::Unordered(r, ..))
+                        if crate::resource::texture_memory(r as This).is_some() =>
+                    {
+                        written.push(crate::native::Target::Texture(r));
+                    }
+                    Some(View::Unordered(r, ..)) => {
+                        if let Some((data, len)) = crate::resource::buffer_bytes(r as This) {
+                            written.push(crate::native::Target::Range(data as u64, len));
+                        }
+                    }
+                    other => tracing::info!(?other, "native compute: check cannot follow a write"),
+                }
+            }
+        }
+        written
+    }
+
     fn dispatch_now(&mut self, list: &HostList, x: u32, y: u32, z: u32, flags: u32) {
         // It may write the arguments a window holds clamped.
         self.window = None;
@@ -4491,7 +4526,13 @@ impl State {
         let _sample = crate::host::rtstamps::sample(|| &list.list, "game: compute");
         #[cfg(feature = "diagnostics")]
         self.tiled(list, p, true, false, None);
-        unsafe { list.list.Dispatch(x, y, z) };
+        if p.native.is_some() && crate::native::check_now() {
+            let written = self.written_ranges(p);
+            // SAFETY: an open list with everything set.
+            crate::native::check(list, p, &written, || unsafe { list.list.Dispatch(x, y, z) });
+        } else {
+            unsafe { list.list.Dispatch(x, y, z) };
+        }
         #[cfg(feature = "diagnostics")]
         drop(_sample);
         #[cfg(feature = "diagnostics")]
