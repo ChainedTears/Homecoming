@@ -4526,7 +4526,7 @@ impl State {
         let _sample = crate::host::rtstamps::sample(|| &list.list, "game: compute");
         #[cfg(feature = "diagnostics")]
         self.tiled(list, p, true, false, None);
-        if p.native.is_some() && crate::native::check_now(&p.name) {
+        if p.native.is_some() && crate::native::checkable(p) && crate::native::check_now(&p.name) {
             let written = self.written_ranges(p);
             // SAFETY: an open list with everything set.
             crate::native::check(list, p, &written, || unsafe { list.list.Dispatch(x, y, z) });
@@ -5965,7 +5965,7 @@ impl State {
                 counter.as_ref().map_or(0, |(s, at)| s.offset(*at)),
             )
         };
-        if kind == DISPATCH && p.native.is_some() && crate::native::check_now(&p.name) {
+        if kind == DISPATCH && p.native.is_some() && crate::native::checkable(p) && crate::native::check_now(&p.name) {
             let written = self.written_ranges(p);
             crate::native::check(list, p, &written, execute);
         } else {

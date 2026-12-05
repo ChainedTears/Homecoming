@@ -439,6 +439,25 @@ enum Place {
     Texture(usize, windows::Win32::Graphics::Direct3D12::ID3D12Resource),
 }
 
+/// Whether a dispatch of `p` can be run twice and compared: everything it
+/// writes is a table's view the check copies and puts back. A shader that
+/// writes through root views, by address, or through views it picks from the
+/// heap may write what the check does not restore (an append counter run up
+/// twice).
+pub(crate) fn checkable(p: &crate::pipeline::host::HostPipeline) -> bool {
+    let Some(stage) = p.stages.first() else {
+        return false;
+    };
+    let t = stage.translated();
+    let heap = t
+        .host
+        .user_data
+        .iter()
+        .any(|u| u.root == victory_shader::RootType::Other(victory_shader::emit::USER_RECORDS));
+    let heap_stores = heap && t.stores && std::env::var("VICTORY_NATIVE_CHECK_HEAP_STORES").is_ok_and(|v| v.trim() == "0");
+    t.host.root_uavs.is_empty() && !t.stores_by_address && !heap_stores
+}
+
 /// Runs a dispatch of `p` (its state bound but the pipeline) twice, the
 /// translation's then the native program's, on the same contents of what it
 /// writes (`written`), and compares what each left there. The native
