@@ -386,6 +386,47 @@ alternated):
 - No GPU reset in a native run (14 runs). One translated run hung at start-up (no native code
   in it).
 
+## M5: many programs (2026-12-05)
+
+**The rewriter over every program.** `resolve.py` now also handles samplers from the sampler
+heap, buffers read by index from the heap (stride from xmem's records table), loads at offset
+registers, atomics, constants kept in the code, texture descriptors whose fields the program
+reads, programs without spare SGPRs (the lookup's temporaries kept in VGPR lanes around it,
+after the program's own scalar loads have landed) and branches that no longer reach (islands:
+an `s_branch` half way that the code around it jumps over). 2,477 of the 2,682 compute programs
+rewrite; they carry 79 % of the profiled compute time (93 % of the time the profile names a
+program for).
+
+**Qualification.** Batches of programs native, each dispatch checked (`VICTORY_NATIVE_CHECK`,
+now per program and for indirect dispatches too); a word counts as *far* where it does not
+differ as rounding does. A batch that loses the GPU is split until the program is found.
+Programs whose translation differs from itself (atomics, append order) cannot be judged this
+way. First rounds, of the 571 programs the scene runs:
+
+| | programs | compute time |
+|---|---|---|
+| pass (no far word in any check) | 274 | 45.9 % |
+| real differences | 42 | 10.7 % |
+| translation not deterministic | 23 | 3.1 % |
+| not checked (stub refused, or not run in the window) | 232 | 19.5 % |
+
+Bugs found and fixed on the way: lookups' temporaries borrowed from the program while one of
+its scalar loads was still in flight (three programs hung the GPU); 16-bit SDWA results kept
+their high half where SDWA's padding zeroes it; heap programs whose translation reads no
+records word (the translation now reads it in native experiments). `ds_swizzle` in wave64,
+suspected, behaves as on RDNA 2 (harness `HARNESS_DUMP`, 0 wrong).
+
+**First frame-rate result.** The 274 programs that pass, native, against the translation (save
+cutscene, Series X 1440p, ray tracing on, translator switches on):
+
+| | compute time (vkd3d profile) | avg fps | p50 | p99 |
+|---|---|---|---|---|
+| translated | 3.696 s | 26.6, 26.6 | 34.8 ms | 84.2 ms |
+| 274 programs native | 3.358 s (-9.1 %) | 27.0, 27.1 | 34.1 ms | 81.2 ms |
+
+The native programs take about 20 % less GPU time than their translations, as in M4; the frame
+rate gains 1.7 %.
+
 ## Next step
 
 Run `34fb51b8a0312e82` natively in the game behind a switch, with:
