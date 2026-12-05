@@ -57,8 +57,9 @@ def programs(path):
                 elif f[0] == "S":
                     uses = [] if f[5] == "-" else [u.split("@")[0] for u in f[5].split(",")]
                     at = [] if f[5] == "-" else [int(u.split("@")[1].split(":")[0], 16) for u in f[5].split(",")]
-                    prog["sites"][int(f[1], 16)] = dict(param=None if f[2] == "-" else int(f[2]),
-                                                         offset=int(f[3], 16), computed=f[4] == "1", uses=uses, at=at)
+                    roles = [] if f[5] == "-" else [u.split(":")[1] for u in f[5].split(",")]
+                    prog["sites"][int(f[1], 16)] = dict(param=f[2] if f[2] in ("-", "C", "M") else int(f[2]),
+                                                         offset=int(f[3], 16), computed=f[4] == "1", uses=uses, at=at, roles=roles)
                 elif f[0] == "U":
                     prog["used"].append(dict(kind=f[1], root=f[2], user=int(f[3]), table=int(f[4]),
                                              stride=int(f[5]), dwords=int(f[6])))

@@ -29,6 +29,7 @@ The outputs are derived from the game: keep them outside the repository.
 import json
 import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -43,6 +44,11 @@ HOLES = {
     "heap_lo": 0x4E410005,  # card address of view heap descriptor 0
     "heap_hi": 0x4E410006,
     "heap_stride": 0x4E410007,  # bytes from one heap descriptor to the next
+    "rtable_lo": 0x4E41000A,  # card address of the table of views by record (16 bytes a row)
+    "rtable_hi": 0x4E41000B,
+    "sampler_lo": 0x4E41000C,  # card address of the sampler heap's descriptor 0
+    "sampler_hi": 0x4E41000D,
+    "sampler_stride": 0x4E41000E,
     "debug_lo": 0x4E410008,  # card address of xmem's debug words (NATIVE_DEBUG only)
     "debug_hi": 0x4E410009,
 }
@@ -160,12 +166,12 @@ def typed_buffer(d, base, imm, t, soff=None, debug=False):
 
 
 def dump(regs, word, t):
-    """Stores SGPRs `regs` at debug word `word` on (s[t+8:t+9] the address, v[DEBUG_VGPR] a scratch)."""
+    """Stores SGPRs `regs` at debug word `word` on (s[t+10:t+11] the address, v[DEBUG_VGPR] a scratch)."""
     v, z = DEBUG_VGPR, DEBUG_VGPR + 1
-    out = [f"s_mov_b32 s{t + 8}, 0x{HOLES['debug_lo']:08x}", f"s_mov_b32 s{t + 9}, 0x{HOLES['debug_hi']:08x}",
+    out = [f"s_mov_b32 s{t + 10}, 0x{HOLES['debug_lo']:08x}", f"s_mov_b32 s{t + 11}, 0x{HOLES['debug_hi']:08x}",
            f"v_mov_b32 v{z}, 0"]
     for i, r in enumerate(regs):
-        out += [f"v_mov_b32 v{v}, s{r}", f"global_store_dword v{z}, v{v}, s[{t + 8}:{t + 9}] offset:{4 * (word + i)}"]
+        out += [f"v_mov_b32 v{v}, s{r}", f"global_store_dword v{z}, v{v}, s[{t + 10}:{t + 11}] offset:{4 * (word + i)}"]
     return out
 
 
@@ -240,6 +246,27 @@ def constant_buffer(d, base, imm, t, debug=False, soff=None, stride=0):
     ]
     if debug:
         out += dump(list(range(d, d + 4)) + list(range(w4, w7 + 1)), 40, t)
+    if stride == -1:
+        # The record's row of the host's table (`record_range`): an entry's by its index, a
+        # placed view's by its shape, none else; the stride in that row's word 3.
+        x, e = t + 8, t + 9
+        ent = 1 << 20
+        out += [
+            f"s_min_u32 s{e}, s{d + 1}, 0x{ent - 2:x}",
+            f"s_bfe_u32 s{x}, s{d + 2}, 0x160008",
+            f"s_add_u32 s{x}, s{x}, 0x{ent:x}",
+            f"s_lshr_b32 s{ta}, s{d + 2}, 30",
+            f"s_cmp_eq_u32 s{ta}, 2",
+            f"s_cselect_b32 s{x}, s{x}, 0x{ent - 1:x}",
+            f"s_cmp_eq_u32 s{ta}, 0",
+            f"s_cselect_b32 s{x}, s{e}, s{x}",
+            f"s_lshl_b32 s{ta}, s{x}, 4",
+            f"s_add_u32 s{ta}, s{ta}, 0x{HOLES['rtable_lo']:08x}",
+            f"s_addc_u32 s{tb}, 0x{HOLES['rtable_hi']:08x}, 0",
+            f"s_load_dword s{x}, s[{ta}:{tb}], 0xc",
+            "s_waitcnt lgkmcnt(0)",
+            f"s_and_b32 s{x}, s{x}, 0x{(1 << 29) - 1:x}",
+        ]
     out += [
         # d: tag, first, second, word; w4..w7: start, length, the key again (the second marked)
         f"s_xor_b32 s{w7}, s{w7}, s{d + 2}",
@@ -269,7 +296,12 @@ def constant_buffer(d, base, imm, t, debug=False, soff=None, stride=0):
         f"s_mov_b32 s{d + 2}, s{d + 3}",
         f"s_mov_b32 s{d + 3}, 0x{RAW_WORD3:08x}",
     ]
-    if stride:
+    if stride == -1:
+        # Read by index, the view picked from the heap: its stride from the host's table of views
+        # by record (computed above into s[t+8]).
+        out += [f"s_lshl_b32 s{t + 8}, s{t + 8}, 16", f"s_and_b32 s{t + 8}, s{t + 8}, 0x3fff0000",
+                f"s_or_b32 s{d + 1}, s{d + 1}, s{t + 8}"]
+    elif stride:
         # Read by index: the element stride in word 1 (bits 16-29); the range stays in bytes.
         out += [f"s_or_b32 s{d + 1}, s{d + 1}, 0x{stride << 16:x}"]
     if debug:
@@ -278,40 +310,101 @@ def constant_buffer(d, base, imm, t, debug=False, soff=None, stride=0):
     return out
 
 
+def sampler(d, base, imm, t, soff=None):
+    """The host's sampler at byte offset s[base] + imm (+ s[soff]) of the sampler heap (16-byte
+    console samplers; past 2,047 the null sampler, as translated shaders clamp), into s[d:d+3]."""
+    ta, tb, ts = t, t + 1, t + 2
+    out = [f"s_cselect_b32 s{ts}, 1, 0", f"s_add_u32 s{ta}, s{base}, {imm}"]
+    if soff is not None:
+        out += [f"s_add_u32 s{ta}, s{ta}, s{soff}"]
+    return out + [
+        f"s_lshr_b32 s{ta}, s{ta}, 4",
+        f"s_min_u32 s{ta}, s{ta}, 0x7ff",
+        f"s_mul_i32 s{ta}, s{ta}, 0x{HOLES['sampler_stride']:08x}",
+        f"s_add_u32 s{ta}, s{ta}, 0x{HOLES['sampler_lo']:08x}",
+        f"s_addc_u32 s{tb}, 0x{HOLES['sampler_hi']:08x}, 0",
+        f"s_load_dwordx4 s[{d}:{d + 3}], s[{ta}:{tb}], 0x0",
+        f"s_cmp_lg_u32 s{ts}, 0",
+    ]
+
+
 IMAGE = re.compile(r"^image_")
 # Buffer instructions that read the bytes as they are (the descriptor's format unused).
-RAW = re.compile(r"^(s_buffer_load_|buffer_(load|store)_(dword|byte|short|ubyte|sbyte|ushort|sshort)|tbuffer_)")
+RAW = re.compile(r"^(s_buffer_load_|buffer_(load|store)_(dword|byte|short|ubyte|sbyte|ushort|sshort)|buffer_atomic_|tbuffer_)")
 TYPED = re.compile(r"^buffer_(load|store)_format_")
 
 
+TEMPS = 10  # s[t:t+10]: the address pair, SCC, the record's tail, a stride and a spare
+
+
+def spilled(lines, t, lane_vgpr, w64, count=TEMPS):
+    """`lines` with s[t:t+TEMPS] kept in lanes of v[lane_vgpr] around them (the program uses
+    them): the lane writes ignore EXEC, the waits cover a VALU's SGPR write before scalar use
+    and, in wave64, an SGPR a VALU read as a lane mask written by SALU in between."""
+    save = [f"v_writelane_b32 v{lane_vgpr}, s{t + i}, {i}" for i in range(count)]
+    back = [f"v_readlane_b32 s{t + i}, v{lane_vgpr}, {i}" for i in range(count)]
+    return save + lines + back + ["s_waitcnt_depctr 0xf1fe" if w64 else "s_waitcnt_depctr 0xf1ff"]
+
+
+def far_pair(p, texts):
+    """Two SGPRs no instruction of the program uses (the lookups' own are free between them)."""
+    room = (max_sgpr(texts) + 4) & ~3
+    return room if room + 2 <= 106 else None
+
+
 def plan(p, texts):
-    """The replacement of every descriptor load, and the tables' user SGPRs."""
-    if p["lanes"]:
-        raise ValueError("descriptors kept per lane")
+    """The replacement of every descriptor load, the tables' user SGPRs, SGPRs and extra VGPRs."""
     if p["why"]:
         raise ValueError("tracker: " + p["why"][0][:120])
     top = max_sgpr(texts)
-    t = (top + 4) & ~3
-    if t + (10 if DEBUG is not None else 8) > 106:
-        raise ValueError(f"no room for 8 SGPRs above s{top}")
-    replace, tables = {}, set()
+    room = (top + 4) & ~3
+    need = TEMPS + (2 if DEBUG is not None else 0)
+    lane_vgpr = p["vgprs"] + 14
+    replace, tables, sampler_tables = {}, set(), set()
     text_at = {o: x for (o, _, _, _), x in zip(p["insts"], texts)}
+    spills = 0
     for (off, enc, name, words), text in zip(p["insts"], texts):
         site = p["sites"].get(off)
-        if not name.startswith("s_load") and not name.startswith("s_buffer_load"):
-            continue
-        if name.startswith("s_buffer_load"):
+        if not name.startswith("s_load"):
             continue
         if site is None:
             raise ValueError(f"scalar load at {off:x} the tracker did not see")
         param = site["param"]
-        layout = p["layout"].get(param) if param is not None else None
-        if layout is None or layout["root"] not in ("Table", "ResourceHeap"):
-            raise ValueError(f"load at {off:x}: not from a table or the heap ({layout and layout['root']})")
         uses = site["uses"]
-        if not uses:
-            raise ValueError(f"load at {off:x}: data, not a descriptor")
+        if param == "C":
+            # Constants in the code (moved with it): data, or samplers (the same words on RDNA 3).
+            if all(r == "S" for r in site["roles"]):
+                continue
+            raise ValueError(f"load at {off:x}: a resource descriptor in the code")
+        layout = p["layout"].get(param) if isinstance(param, int) else None
+        samplers = bool(uses) and all(r == "S" for r in site["roles"])
+        if layout is not None and samplers and layout["root"] in ("SamplerHeap", "Table"):
+            m = LOAD.match(text)
+            if not m or m.group(1) != "4":
+                raise ValueError(f"load at {off:x}: a sampler load {text}")
+            d, base, imm = int(m.group(2)), int(m.group(4)), m.group(6)
+            soff = None
+            if imm.startswith("s"):
+                soff, imm = int(imm[1:]), m.group(7) or "0"
+            imm = "0" if imm == "null" else imm
+            if room + 4 <= 106:
+                replace[off] = lambda _t, d=d, b=base, i=imm, o=soff: sampler(d, b, i, room, o)
+            else:
+                busy = set(range(d, d + 4)) | {base} | ({soff} if soff is not None else set())
+                ts = next((c for c in range(100, -1, -4) if not busy & set(range(c, c + 4))), None)
+                if ts is None:
+                    raise ValueError(f"load at {off:x}: no SGPRs for a sampler")
+                spills += 1
+                replace[off] = lambda _t, d=d, b=base, i=imm, o=soff, ts=ts: spilled(
+                    sampler(d, b, i, ts, o), ts, lane_vgpr, p["w64"], 4)
+            if layout["root"] == "Table":
+                sampler_tables.add(layout["user"])
+            continue
+        if layout is None or layout["root"] not in ("Table", "ResourceHeap"):
+            raise ValueError(f"load at {off:x}: not from a table or the heap ({layout and layout['root'] or param})")
         m = LOAD.match(text)
+        if not uses and not (m and m.group(1) == "8"):
+            raise ValueError(f"load at {off:x}: data, not a descriptor")
         if not m:
             raise ValueError(f"load at {off:x}: {text}")
         width, d, base, imm = int(m.group(1)), int(m.group(2)), int(m.group(4)), m.group(6)
@@ -321,33 +414,87 @@ def plan(p, texts):
         imm = "0" if imm == "null" else imm
         if site["computed"] and soff is None:
             raise ValueError(f"load at {off:x}: a computed address in the base registers")
+        # Temporaries: above every SGPR the program uses, or, where there is no room, an aligned
+        # block apart from this load's registers, kept in VGPR lanes around it.
+        busy = set(range(d, d + width)) | {base, base + 1} | ({soff} if soff is not None else set())
+        if room + need <= 106:
+            t, spill = room, False
+        else:
+            t = next((c for c in range((106 - need) & ~3, -1, -4) if not busy & set(range(c, c + need))), None)
+            if t is None:
+                raise ValueError(f"load at {off:x}: no SGPRs for its lookup")
+            spill = True
+            spills += 1
         g = DEBUG is not None and off in DEBUG
+        # (A texture descriptor whose fields the program reads, its size or levels, is the host's
+        # too: the fields it reads lie where they lie in RDNA 2's.)
         if width == 8 and all(IMAGE.match(u) for u in uses):
-            replace[off] = lambda _t, d=d, b=base, i=imm, g=g, o=soff: texture(d, b, i, t, g, o)
+            body = lambda d=d, b=base, i=imm, g=g, o=soff, t=t: texture(d, b, i, t, g, o)
         elif width == 4 and all(RAW.match(u) for u in uses):
             indexed = [a for a in site["at"] if "idxen" in (text_at.get(a) or "")]
             stride = 0
-            if indexed:
-                if len(indexed) != len(site["at"]) or layout["root"] != "Table" or soff is not None:
-                    raise ValueError(f"load at {off:x}: a buffer read by index and otherwise, or not from a table")
+            if indexed and layout["root"] == "ResourceHeap":
+                stride = -1
+            elif indexed:
                 found = [u for u in p["used"] if u["root"] == "Table" and u["user"] == layout["user"]
                          and 4 * u["table"] == int(imm, 0)]
-                if len(found) != 1 or found[0]["stride"] < 4:
+                if soff is not None or len(found) != 1 or found[0]["stride"] < 4:
                     raise ValueError(f"load at {off:x}: no stride for a buffer read by index")
                 stride = found[0]["stride"]
-            replace[off] = lambda _t, d=d, b=base, i=imm, g=g, o=soff, s=stride: constant_buffer(d, b, i, t, g, o, s)
-        elif width == 4 and all(RAW.match(u) or TYPED.match(u) for u in uses) and any(TYPED.match(u) for u in uses):
-            if any(RAW.match(u) for u in uses):
-                raise ValueError(f"load at {off:x}: a buffer read both typed and raw")
-            replace[off] = lambda _t, d=d, b=base, i=imm, o=soff, g=g: typed_buffer(d, b, i, t, o, g)
+            body = lambda d=d, b=base, i=imm, g=g, o=soff, s=stride, t=t: constant_buffer(d, b, i, t, g, o, s)
+        elif width == 4 and all(TYPED.match(u) for u in uses):
+            body = lambda d=d, b=base, i=imm, o=soff, g=g, t=t: typed_buffer(d, b, i, t, o, g)
         else:
             raise ValueError(f"load at {off:x}: x{width} used by {','.join(sorted(set(uses)))}")
+        if spill:
+            replace[off] = lambda _t, body=body, t=t: spilled(body(), t, lane_vgpr, p["w64"])
+        else:
+            replace[off] = lambda _t, body=body: body()
         tables.add((layout["root"], layout["user"]))
+    if sampler_tables & {u for r, u in tables if r == "Table"}:
+        raise ValueError("a table read for samplers and views")
+    p["sampler_tables"] = sorted(sampler_tables)
     if DEBUG is not None:
+        if room + need > 106:
+            raise ValueError("no room for debug words")
         first = next(o for o, _, n, _ in p["insts"] if n != "v_nop")
         inner = replace.get(first)
-        replace[first] = lambda text, inner=inner: dump(range(8), 0, t) + (inner(text) if inner else [text])
-    return replace, sorted(tables), t + (10 if DEBUG is not None else 8)
+        replace[first] = lambda text, inner=inner: dump(range(8), 0, room) + (inner(text) if inner else [text])
+    sgprs = max(min(room + need, 106), top + 1)
+    return replace, sorted(tables), sgprs, (15 if spills else 0)
+
+
+def assemble_far(lines, base, w64, pair=None):
+    """Assembles; a branch that does not reach its target is sent through islands: an
+    `s_branch` half way, which the code around it jumps over (no register, SCC kept)."""
+    n = 0
+    for _ in range(24):
+        try:
+            return rdna3.assemble(lines, base, w64)
+        except ValueError as e:
+            if "branch size exceeds" not in str(e):
+                raise
+        r = subprocess.run([f"{rdna3.LLVM}/llvm-mc", "-triple=amdgcn", "-mcpu=gfx1151", rdna3.wave_attr(w64),
+                            "-filetype=obj", "-o", "/dev/null", base + ".s"], capture_output=True, text=True)
+        bad = {int(m) - 2 for m in re.findall(r"\.s:(\d+):\d+: error: branch size exceeds", r.stderr)}
+        if not bad:
+            raise ValueError("assembly: " + r.stderr.strip().splitlines()[0][:200])
+        for at in bad:
+            lines[at] = ("far", lines[at])
+        while True:
+            at = next((i for i, l in enumerate(lines) if isinstance(l, tuple)), None)
+            if at is None:
+                break
+            op, target = lines[at][1].split()
+            to = lines.index(f"{target}:")
+            mid = (at + to) // 2
+            while mid < len(lines) and (isinstance(lines[mid], tuple) or lines[mid].endswith(":")
+                                        or lines[mid].startswith(".")):
+                mid += 1
+            n += 1
+            lines[at] = f"{op} I{n}"
+            lines[mid:mid] = [f"s_branch O{n}", f"I{n}:", f"s_branch {target}", f"O{n}:"]
+    raise ValueError("far branches did not settle")
 
 
 def main():
@@ -367,10 +514,11 @@ def main():
         texts = rdna3.disasm(p["insts"], p["w64"])
         global DEBUG_VGPR
         DEBUG_VGPR = p["vgprs"] + 12
-        replace, tables, sgprs = plan(p, texts)
+        replace, tables, sgprs, lanes = plan(p, texts)
         lines, extra, notes = rdna3.convert(p, replace)
+        extra = max(extra, lanes)
         base = os.path.join(outdir, p["hash"])
-        rdna3.assemble(lines, base, p["w64"])
+        assemble_far(lines, base, p["w64"], far_pair(p, texts))
         code = open(base + ".bin", "rb").read()
         holes = {}
         for name, value in HOLES.items():
@@ -387,6 +535,7 @@ def main():
         with open(base + ".meta", "w") as m:
             m.write(f"wave64 {int(p['w64'])}\nvgprs {meta['vgprs']}\nsgprs {sgprs}\nrsrc2 {rsrc2}\n")
             m.write(f"tables {' '.join(f'{r}@{u}' for r, u in tables)}\n")
+            m.write(f"sampler_tables {' '.join(map(str, p.get('sampler_tables', [])))}\n")
             for name, at in holes.items():
                 m.write(f"hole {name} {' '.join(map(str, at))}\n")
         print(f"{p['hash']}: {len(replace)} descriptor loads resolved, {len(code)} bytes, "
