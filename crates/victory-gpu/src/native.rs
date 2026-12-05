@@ -186,8 +186,24 @@ fn make_stub(
     let title = crate::um::title_on_card().ok_or("title memory not on the card at one distance")?;
     let places = crate::records::places_on_card().ok_or("no table of the views' slots")?;
     let heap = heap_place(&crate::records::canon().host.heap).ok_or("the host does not say where its view heap lies")?;
+    let debug = if meta.holes.iter().any(|(n, _)| n == "debug_lo") {
+        let host = crate::host::host().ok_or("no host")?;
+        let (buffer, data) = host.upload_buffer(256).ok_or("no buffer for debug words")?;
+        // SAFETY: the buffer's 256 mapped bytes; a live buffer, kept for good.
+        let gpu = unsafe {
+            std::ptr::write_bytes(data, 0, 256);
+            buffer.GetGPUVirtualAddress()
+        };
+        DEBUG_AT.store(data as u64, std::sync::atomic::Ordering::Relaxed);
+        std::mem::forget(buffer);
+        gpu
+    } else {
+        0
+    };
     for (name, at) in &meta.holes {
         let value = match name.as_str() {
+            "debug_lo" => debug as u32,
+            "debug_hi" => (debug >> 32) as u32,
             "title_lo" => title as u32,
             "title_hi" => (title >> 32) as u32,
             "places_lo" => places as u32,
@@ -304,6 +320,20 @@ pub(crate) fn check_now() -> bool {
         return false;
     }
     left.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok()
+}
+
+/// Where this process sees a native program's debug words (`resolve.py`, NATIVE_DEBUG).
+static DEBUG_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn debug_words() -> Option<String> {
+    let at = DEBUG_AT.load(std::sync::atomic::Ordering::Relaxed);
+    if at == 0 {
+        return None;
+    }
+    let mut words = [0u32; 64];
+    // SAFETY: the 256 bytes set aside for them.
+    unsafe { std::ptr::copy_nonoverlapping(at as *const u32, words.as_mut_ptr(), 64) };
+    Some(format!("{words:08x?}"))
 }
 
 /// What a dispatch writes, for [`check`]: title memory (start, length), or
@@ -526,8 +556,14 @@ pub(crate) fn check(
             }
         }
     }
+    // `VICTORY_NATIVE_CHECK_SELF=1`: the translation twice (the check's own noise).
+    let second = if std::env::var("VICTORY_NATIVE_CHECK_SELF").is_ok_and(|v| v.trim() == "1") {
+        &p.pso
+    } else {
+        native
+    };
     // SAFETY: an open list with the dispatch's state set.
-    unsafe { l.SetPipelineState(native) };
+    unsafe { l.SetPipelineState(second) };
     dispatch();
     global_uav();
     copy_out(2);
@@ -562,10 +598,19 @@ pub(crate) fn check(
                 continue;
             };
             let (mut n, mut first) = (0u64, None);
+            let mut pairs = Vec::new();
             for (i, (p, q)) in x.chunks_exact(4).zip(y.chunks_exact(4)).enumerate() {
                 if p != q {
                     n += 1;
                     first.get_or_insert(i * 4);
+                    if pairs.len() < 6 && (pairs.is_empty() || i % 4099 == 0) {
+                        pairs.push(format!(
+                            "{:#x}:{:08x}/{:08x}",
+                            i * 4,
+                            u32::from_le_bytes(p.try_into().expect("4")),
+                            u32::from_le_bytes(q.try_into().expect("4"))
+                        ));
+                    }
                     let (f, g) = (
                         f32::from_le_bytes(p.try_into().expect("4")),
                         f32::from_le_bytes(q.try_into().expect("4")),
@@ -578,7 +623,16 @@ pub(crate) fn check(
             words += k.bytes / 4;
             differ += n;
             use std::fmt::Write;
-            let _ = write!(text, "; {what}: {n} of {}{}", k.bytes / 4, first.map_or(String::new(), |f| format!(" from {f:#x}")));
+            let _ = write!(
+                text,
+                "; {what}: {n} of {}{} {}",
+                k.bytes / 4,
+                first.map_or(String::new(), |f| format!(" from {f:#x}")),
+                pairs.join(" ")
+            );
+        }
+        if let Some(d) = debug_words() {
+            tracing::info!(words = %d, "native compute: debug words");
         }
         tracing::info!(
             %name,

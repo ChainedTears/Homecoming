@@ -43,7 +43,17 @@ HOLES = {
     "heap_lo": 0x4E410005,  # card address of view heap descriptor 0
     "heap_hi": 0x4E410006,
     "heap_stride": 0x4E410007,  # bytes from one heap descriptor to the next
+    "debug_lo": 0x4E410008,  # card address of xmem's debug words (NATIVE_DEBUG only)
+    "debug_hi": 0x4E410009,
 }
+# NATIVE_DEBUG=<offset>: the program stores what it sees into 64 debug words: its first eight
+# user SGPRs at the start (words 0-7), and for the descriptor load at <offset> the record (8-15),
+# the two places' entries (16-23), the slot (24) and the descriptor it loads (32-39); for a
+# constant buffer load there, its record (40-47) and the descriptor made (48-51). Offsets
+# comma-separated.
+DEBUG = os.environ.get("NATIVE_DEBUG")
+DEBUG = {int(x, 16) for x in DEBUG.split(",")} if DEBUG else None
+DEBUG_VGPR = None
 RECORD_TAG = int.from_bytes(b"vVIE", "little")
 PLACES_INSIDE = ((1 << 22) * 16 - 1) & ~15
 SLOT_MASK = (1 << 20) - 1
@@ -74,7 +84,17 @@ def record_address(base, imm, ta, tb):
     ]
 
 
-def texture(d, base, imm, t):
+def dump(regs, word, t):
+    """Stores SGPRs `regs` at debug word `word` on (s[t+8:t+9] the address, v[DEBUG_VGPR] a scratch)."""
+    v, z = DEBUG_VGPR, DEBUG_VGPR + 1
+    out = [f"s_mov_b32 s{t + 8}, 0x{HOLES['debug_lo']:08x}", f"s_mov_b32 s{t + 9}, 0x{HOLES['debug_hi']:08x}",
+           f"v_mov_b32 v{z}, 0"]
+    for i, r in enumerate(regs):
+        out += [f"v_mov_b32 v{v}, s{r}", f"global_store_dword v{z}, v{v}, s[{t + 8}:{t + 9}] offset:{4 * (word + i)}"]
+    return out
+
+
+def texture(d, base, imm, t, debug=False):
     """The host's descriptor of the texture whose record is at s[base] + imm,
     into s[d:d+7]. Temporaries s[t:t+7] (t a multiple of 4)."""
     ta, tb, ts, c = t, t + 1, t + 2, t + 4
@@ -83,6 +103,10 @@ def texture(d, base, imm, t):
     out += [
         f"s_load_dwordx8 s[{d}:{d + 7}], s[{ta}:{tb}], 0x0",
         "s_waitcnt lgkmcnt(0)",
+    ]
+    if debug:
+        out += dump(range(d, d + 8), 8, t)
+    out += [
         # d: tag, key first, key second, word, place 0, place 1
         f"s_and_b32 s{d + 4}, s{d + 4}, 0x{PLACES_INSIDE:x}",
         f"s_and_b32 s{d + 5}, s{d + 5}, 0x{PLACES_INSIDE:x}",
@@ -93,6 +117,10 @@ def texture(d, base, imm, t):
         f"s_addc_u32 s{tb}, 0x{HOLES['places_hi']:08x}, 0",
         f"s_load_dwordx4 s[{d + 4}:{d + 7}], s[{ta}:{tb}], 0x0",
         "s_waitcnt lgkmcnt(0)",
+    ]
+    if debug:
+        out += dump(list(range(c, c + 4)) + list(range(d + 4, d + 8)), 16, t)
+    out += [
         # each place: key first, key second, slot; the slot where the key matches
         f"s_cmp_eq_u32 s{c}, s{d + 1}",
         f"s_cselect_b32 s{c + 2}, s{c + 2}, 0",
@@ -110,36 +138,65 @@ def texture(d, base, imm, t):
         f"s_add_u32 s{ta}, s{ta}, 0x{HOLES['heap_lo']:08x}",
         f"s_addc_u32 s{tb}, 0x{HOLES['heap_hi']:08x}, 0",
         f"s_load_dwordx8 s[{d}:{d + 7}], s[{ta}:{tb}], 0x0",
-        f"s_cmp_lg_u32 s{ts}, 0",
     ]
+    if debug:
+        out += ["s_waitcnt lgkmcnt(0)"] + dump([c + 2], 24, t) + dump(range(d, d + 8), 32, t)
+    out += [f"s_cmp_lg_u32 s{ts}, 0"]
     return out
 
 
-def constant_buffer(d, base, imm, t):
-    """A raw buffer descriptor of the constant buffer whose record is at
-    s[base] + imm, into s[d:d+3]. Temporaries s[t:t+7]."""
-    ta, tb, ts, n, m = t, t + 1, t + 2, t + 4, t + 5
+RANGE_MARK = int.from_bytes(b"vRNG", "little")
+RANGE_HIGH = 20
+
+
+def constant_buffer(d, base, imm, t, debug=False):
+    """A raw buffer descriptor of the buffer whose record is at s[base] + imm,
+    into s[d:d+3], as a translated shader finds its bytes (`record_carried`):
+    a constant buffer's record names its title address and size; any other
+    buffer view's carries its range in words 4 to 7. Temporaries s[t:t+7]."""
+    ta, tb, ts, kind = t, t + 1, t + 2, t + 3
+    w4, w5, w6, w7 = t + 4, t + 5, t + 6, t + 7
     out = [f"s_cselect_b32 s{ts}, 1, 0"]
     out += record_address(base, imm, ta, tb)
     out += [
         f"s_load_dwordx4 s[{d}:{d + 3}], s[{ta}:{tb}], 0x0",
+        f"s_load_dwordx4 s[{w4}:{w7}], s[{ta}:{tb}], 0x10",
         "s_waitcnt lgkmcnt(0)",
-        # d: tag, title address (low), second word, word; the size code in bits 15-29 of the second
-        f"s_bfe_u32 s{n}, s{d + 2}, 0xf000f",
-        f"s_and_b32 s{m}, s{n}, 0x3fff",
-        f"s_lshl_b32 s{m}, s{m}, 8",
-        f"s_cmp_lt_u32 s{n}, 0x4000",
-        f"s_cselect_b32 s{n}, s{n}, s{m}",
-        f"s_cmp_eq_u32 s{d}, 0x{RECORD_TAG:08x}",
-        f"s_cselect_b32 s{n}, s{n}, 0",
-        f"s_and_b32 s{d + 2}, s{d + 2}, 0xff",
-        f"s_add_u32 s{d}, s{d + 1}, 0x{HOLES['title_lo']:08x}",
-        f"s_addc_u32 s{d + 1}, s{d + 2}, 0x{HOLES['title_hi']:08x}",
-        f"s_and_b32 s{d + 1}, s{d + 1}, 0xffff",
-        f"s_mov_b32 s{d + 2}, s{n}",
-        f"s_mov_b32 s{d + 3}, 0x{RAW_WORD3:08x}",
-        f"s_cmp_lg_u32 s{ts}, 0",
     ]
+    if debug:
+        out += dump(list(range(d, d + 4)) + list(range(w4, w7 + 1)), 40, t)
+    out += [
+        # d: tag, first, second, word; w4..w7: start, length, the key again (the second marked)
+        f"s_xor_b32 s{w7}, s{w7}, s{d + 2}",
+        f"s_xor_b32 s{w7}, s{w7}, 0x{RANGE_MARK:08x}",
+        f"s_lshr_b32 s{kind}, s{d + 2}, 30",
+        f"s_cmp_eq_u32 s{w6}, s{d + 1}",
+        f"s_cselect_b32 s{w7}, s{w7}, 1",
+        f"s_lshr_b32 s{w6}, s{d + 3}, {RANGE_HIGH}",
+        f"s_bfe_u32 s{d + 3}, s{d + 2}, 0xf000f",
+        f"s_and_b32 s{ta}, s{d + 3}, 0x3fff",
+        f"s_lshl_b32 s{ta}, s{ta}, 8",
+        f"s_cmp_lt_u32 s{d + 3}, 0x4000",
+        f"s_cselect_b32 s{d + 3}, s{d + 3}, s{ta}",
+        f"s_cmp_eq_u32 s{kind}, 1",
+        f"s_cselect_b32 s{w4}, s{d + 1}, s{w4}",
+        f"s_cselect_b32 s{w6}, s{d + 2}, s{w6}",
+        f"s_cselect_b32 s{d + 3}, s{d + 3}, s{w5}",
+        f"s_cselect_b32 s{w7}, 0, s{w7}",
+        f"s_cmp_eq_u32 s{d}, 0x{RECORD_TAG:08x}",
+        f"s_cselect_b32 s{w7}, s{w7}, 1",
+        f"s_cmp_eq_u32 s{w7}, 0",
+        f"s_cselect_b32 s{d + 3}, s{d + 3}, 0",
+        f"s_and_b32 s{w6}, s{w6}, 0xff",
+        f"s_add_u32 s{d}, s{w4}, 0x{HOLES['title_lo']:08x}",
+        f"s_addc_u32 s{d + 1}, s{w6}, 0x{HOLES['title_hi']:08x}",
+        f"s_and_b32 s{d + 1}, s{d + 1}, 0xffff",
+        f"s_mov_b32 s{d + 2}, s{d + 3}",
+        f"s_mov_b32 s{d + 3}, 0x{RAW_WORD3:08x}",
+    ]
+    if debug:
+        out += dump(range(d, d + 4), 48, t)
+    out += [f"s_cmp_lg_u32 s{ts}, 0"]
     return out
 
 
@@ -155,7 +212,7 @@ def plan(p, texts):
         raise ValueError("tracker: " + p["why"][0][:120])
     top = max_sgpr(texts)
     t = (top + 4) & ~3
-    if t + 8 > 106:
+    if t + (10 if DEBUG is not None else 8) > 106:
         raise ValueError(f"no room for 8 SGPRs above s{top}")
     replace, tables = {}, set()
     for (off, enc, name, words), text in zip(p["insts"], texts):
@@ -179,13 +236,18 @@ def plan(p, texts):
         width, d, base, imm = int(m.group(1)), int(m.group(2)), int(m.group(4)), m.group(6)
         imm = "0" if imm == "null" else imm
         if width == 8 and all(IMAGE.match(u) for u in uses):
-            replace[off] = lambda _t, d=d, b=base, i=imm: texture(d, b, i, t)
+            replace[off] = lambda _t, d=d, b=base, i=imm, g=(DEBUG is not None and off in DEBUG): texture(d, b, i, t, g)
         elif width == 4 and all(SBUFFER.match(u) for u in uses):
-            replace[off] = lambda _t, d=d, b=base, i=imm: constant_buffer(d, b, i, t)
+            replace[off] = lambda _t, d=d, b=base, i=imm, g=(DEBUG is not None and off in DEBUG): \
+                constant_buffer(d, b, i, t, g)
         else:
             raise ValueError(f"load at {off:x}: x{width} used by {','.join(sorted(set(uses)))}")
         tables.add(layout["user"])
-    return replace, sorted(tables), t + 8
+    if DEBUG is not None:
+        first = next(o for o, _, n, _ in p["insts"] if n != "v_nop")
+        inner = replace.get(first)
+        replace[first] = lambda text, inner=inner: dump(range(8), 0, t) + (inner(text) if inner else [text])
+    return replace, sorted(tables), t + (10 if DEBUG is not None else 8)
 
 
 def main():
@@ -203,6 +265,8 @@ def main():
         if p["hash"] not in only:
             continue
         texts = rdna3.disasm(p["insts"], p["w64"])
+        global DEBUG_VGPR
+        DEBUG_VGPR = p["vgprs"] + 12
         replace, tables, sgprs = plan(p, texts)
         lines, extra, notes = rdna3.convert(p, replace)
         base = os.path.join(outdir, p["hash"])
@@ -216,7 +280,8 @@ def main():
         rsrc2 = census.get(p["hash"])
         if rsrc2 is None:
             raise ValueError(f"{p['hash']}: not in {census_path}")
-        meta = dict(hash=p["hash"], wave64=p["w64"], vgprs=p["vgprs"] + extra, sgprs=sgprs, tables=tables,
+        vgprs = max(p["vgprs"] + extra, DEBUG_VGPR + 2 if DEBUG is not None else 0)
+        meta = dict(hash=p["hash"], wave64=p["w64"], vgprs=vgprs, sgprs=sgprs, tables=tables,
                     descriptors=len(replace), holes=holes, notes=dict(notes))
         json.dump(meta, open(base + ".json", "w"), indent=1)
         with open(base + ".meta", "w") as m:
