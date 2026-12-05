@@ -308,6 +308,84 @@ Stop after M4 and report; the decision to scale up is taken then.
 | M3 | Correctness: the translation into a shadow copy, the native program into the real output, compared per dispatch; a soak in the benchmark harness | outputs agree; no resets |
 | M4 | GPU time, native against translated, for `34fb51b8a0312e82` and `512416d975ace48b` | numbers reported |
 
+## Progress (2026-12-04, evening)
+
+**M0.** The native path is in the game's RADV (`patches/mesa.patch`); it does nothing unless
+`RADV_NATIVE_DIR` is set, and the GPU test passes on it.
+
+**How a native program reaches the GPU (M1, M2).**
+
+- **The stub is the translation.** xmem translates the program a second time with one
+  operation of ours (`OP_NATIVE_PROGRAM`), which dxil-spirv turns into
+  `OpModuleProcessed "radv.native:<key>"`. The stub pipeline therefore has the translation's root
+  signature, and xmem binds it exactly as it binds the translation; only the pipeline state
+  differs (`VICTORY_NATIVE=0` binds the translation).
+- **User SGPRs.** RADV's prologue (program file version 2) builds the console's user SGPRs
+  from the translation's push constants through a map xmem writes: tables are pushed 4 MiB below
+  their title address; the view heap's address comes from the records word. vkd3d-proton says
+  where each root parameter's constants lie in the push constants
+  (`VKD3D_XMEM_ROOT_PUSH_GUID`).
+- **Descriptors (option C, neither A nor B).** The program resolves its own descriptors, the
+  way a translated shader does: every descriptor load becomes scalar code
+  (`tools/native/resolve.py`) that reads xmem's record at the same title address, then:
+  - a texture: the slot at one of the two places the record carries, then vkd3d-proton's
+    descriptor at that slot of the view heap;
+  - a typed buffer: the same, at the places its key hashes to;
+  - a raw or constant buffer: a raw buffer descriptor built around the range the record names
+    (`record_carried`).
+
+  No resolve step on the host, no copies, and the timing of the title's descriptor writes is
+  right by construction, as for the translation.
+- **Facts from the running game.** vkd3d-proton's view heap lies at a card address with
+  32-byte slots (`VKD3D_XMEM_HEAP_PLACE_GUID`); title memory lies on the card at one distance
+  from its own addresses (`0xffff80019cc00000` here); the table of the views' slots has its own
+  card address. They are placeholders in the rewritten code that xmem fills in.
+- **Switches.** `VICTORY_NATIVE_CS=<hash>,...`, `VICTORY_NATIVE_FROM=<dir of resolve.py's
+  output>`, `RADV_NATIVE_DIR=<dir>`. Needs `VICTORY_RECORD_PLACES=1`.
+
+**M2.** `34fb51b8a0312e82` runs natively in the game: RADV takes it (88-byte prologue,
+16,784 bytes of code, 63 VGPRs, wave32), no GPU reset in its runs, the frame looks the same.
+
+**M3.** `VICTORY_NATIVE_CHECK=<n>` runs a native program's dispatch twice on the same input
+(the translation, then, with what it wrote put back, the native program) and compares what
+each wrote, word by word. The translation against itself: 0 words differ. 34fb natively, 40
+dispatches, 9.0 M words each: five of its eight outputs agree exactly every time; the two
+outputs computed in floating point (R11G11B10, and R32_UINT holding packed values) differ in
+isolated words by one unit in the last place of a field (a few hundred to 130,000 words of 1.66
+M). The native code rounds as the console does (`v_mac`/`v_mad` as separate multiply and add);
+ACO is free to fuse or reorder the translation's float arithmetic.
+
+The first native run (before the check) had a real bug: buffer views whose records carry their
+range were read as constant buffers, so the program read a wrong bounds constant and skipped
+its work. The check found it; debug words (`NATIVE_DEBUG`) showed which load.
+
+**M3, `512416d975ace48b`.** Bindless: 13 of its descriptor loads pick views from the heap by an
+index the program computes; it reads typed and raw buffers and 230 of its buffer reads go by
+index (`idxen`). Three things were needed beyond 34fb: loads at an offset register, typed
+buffers (the view's own descriptor, at the slot its key hashes to), and the element stride in
+buffer descriptors read by index (without it every index read element 0; the check found it).
+Then, over 20 dispatches of 19.7 M words: 2 to 57 words differ in each, by one unit in the last
+place.
+
+**M4: GPU time** (vkd3d-proton's timestamp profile, 3 min of the save's opening cutscene, Series
+X, 1440p, ray tracing on, the translator switches on; translated (T) and native (N) runs
+alternated):
+
+| | 34fb51b8a0312e82 per invocation | 512416d975ace48b per dispatch | compute, whole run |
+|---|---|---|---|
+| T, three runs | 0.306 / 0.322 / 0.326 ns | 24.8 / 24.7 / 24.3 µs | 3.70 / 3.62 / 3.71 s |
+| N, three runs (512416d native in the last two) | 0.266 / 0.311 / 0.287 ns | 19.7 / 18.9 µs | 3.70 / 3.54 / 3.71 s |
+| native against translated | about 10 % less (3 to 18 %) | about 21 % less | within the runs' spread |
+
+- The native programs take less GPU time than their translations even though every
+  descriptor is looked up in the program (46 and 264 lookups) and the code is RDNA
+  2-scheduled. 512416d's code grows from 64 KB to 116 KB with those lookups.
+- Frame rate is unchanged (soak: translated 26.7, 26.8 fps; native 34fb 26.8, 26.7, 26.8):
+  the two programs are about 4 % of compute time between them, and the time they save is a
+  few tenths of a percent of the frame.
+- No GPU reset in a native run (14 runs). One translated run hung at start-up (no native code
+  in it).
+
 ## Next step
 
 Run `34fb51b8a0312e82` natively in the game behind a switch, with:
