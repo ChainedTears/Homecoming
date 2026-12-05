@@ -389,6 +389,19 @@ pub(crate) fn check_now(name: &str) -> bool {
     if crate::frame::current() < at {
         return false;
     }
+    // `VICTORY_NATIVE_CHECK_ONLY=<hash>,...`: only those programs.
+    static ONLY: OnceLock<Vec<String>> = OnceLock::new();
+    let only = ONLY.get_or_init(|| {
+        std::env::var("VICTORY_NATIVE_CHECK_ONLY")
+            .unwrap_or_default()
+            .split(',')
+            .map(|h| h.trim().to_owned())
+            .filter(|h| !h.is_empty())
+            .collect()
+    });
+    if !only.is_empty() && !only.iter().any(|h| name.contains(h.as_str())) {
+        return false;
+    }
     let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
     let n = done.get_or_insert_with(Default::default).entry(name.to_owned()).or_insert(0);
     *n += 1;
@@ -423,6 +436,15 @@ fn near(a: u32, b: u32) -> bool {
         || step(a, b, &[(0, 16), (16, 16)], 2)
         || step(a, b, &[(0, 11), (11, 11), (22, 10)], 2)
         || step(a, b, &[(0, 8), (8, 8), (16, 8), (24, 8)], 1)
+}
+
+/// A place a check copies: before the dispatch, after each run (read back).
+struct Kept {
+    saved: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+    a: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+    b: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+    bytes: u64,
+    footprints: Vec<windows::Win32::Graphics::Direct3D12::D3D12_PLACED_SUBRESOURCE_FOOTPRINT>,
 }
 
 /// What a dispatch writes, for [`check`]: title memory (start, length), or
@@ -518,13 +540,6 @@ pub(crate) fn check(
     };
     // Per place: a copy to restore from, and the bytes each run leaves
     // (textures: every subresource at its copyable footprint).
-    struct Kept {
-        saved: ID3D12Resource,
-        a: ID3D12Resource,
-        b: ID3D12Resource,
-        bytes: u64,
-        footprints: Vec<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>,
-    }
     let mut kept = Vec::new();
     let mut total = 0u64;
     for place in &places {
@@ -547,6 +562,10 @@ pub(crate) fn check(
                 // SAFETY: arrays of `n`.
                 unsafe {
                     host.device.GetCopyableFootprints(&desc, 0, n, 0, Some(footprints.as_mut_ptr()), None, None, Some(&mut bytes));
+                }
+                // (A layout the host cannot give: no check.)
+                if bytes == 0 || bytes > 1 << 32 {
+                    return None;
                 }
                 let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
                 let mut saved: Option<ID3D12Resource> = None;
@@ -694,12 +713,26 @@ pub(crate) fn check(
             }
         })
         .collect();
+    // The comparison reads back hundreds of megabytes: on a thread of its own, not the one that
+    // runs `after_gpu` work between submissions.
+    let ranges = std::sync::Arc::new(std::sync::Mutex::new(Some((kept, what, name, frame))));
     list.after_gpu(move || {
-        let native_last = native_last;
+        let Some((kept, what, name, frame)) = ranges.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            return;
+        };
+        std::thread::spawn(move || compare(kept, what, name, frame, native_last));
+    });
+}
+
+#[allow(clippy::needless_pass_by_value)]
+fn compare(kept: Vec<Kept>, what: Vec<String>, name: String, frame: u64, native_last: bool) {
+    use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
+    {
         let mut text = String::new();
         let (mut words, mut differ, mut worst, mut far) = (0u64, 0u64, 0f32, 0u64);
         for (k, what) in kept.iter().zip(&what) {
             let read = |r: &ID3D12Resource| -> Option<Vec<u8>> {
+                usize::try_from(k.bytes).ok().filter(|&b| b <= 1 << 32)?;
                 let mut data = std::ptr::null_mut();
                 // SAFETY: a read-back buffer of `bytes` the GPU is done with.
                 unsafe {
@@ -768,5 +801,5 @@ pub(crate) fn check(
             places = %text,
             "native compute: check, translated against native"
         );
-    });
+    }
 }

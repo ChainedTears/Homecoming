@@ -4394,12 +4394,10 @@ impl State {
 
     /// What a compute dispatch of `p` writes through its tables' views (for
     /// `crate::native::check`): title textures, and title memory.
-    fn written_ranges(&self, p: &HostPipeline) -> Vec<crate::native::Target> {
+    fn written_ranges(&self, p: &HostPipeline) -> Option<Vec<crate::native::Target>> {
         use crate::descriptor::View;
         let mut written = Vec::new();
-        let Some(stage) = p.stages.first() else {
-            return written;
-        };
+        let stage = p.stages.first()?;
         for group in &stage.translated().tables.groups {
             let Some(&Root::Table(table)) = self.roots_ref(true).get(usize::from(group.slot)) else {
                 continue;
@@ -4420,11 +4418,13 @@ impl State {
                             written.push(crate::native::Target::Range(data as u64, len));
                         }
                     }
-                    other => tracing::info!(?other, "native compute: check cannot follow a write"),
+                    // A write the check cannot put back: no check (run twice, it would
+                    // show the title what neither run alone writes).
+                    _ => return None,
                 }
             }
         }
-        written
+        Some(written)
     }
 
     fn dispatch_now(&mut self, list: &HostList, x: u32, y: u32, z: u32, flags: u32) {
@@ -4526,8 +4526,11 @@ impl State {
         let _sample = crate::host::rtstamps::sample(|| &list.list, "game: compute");
         #[cfg(feature = "diagnostics")]
         self.tiled(list, p, true, false, None);
-        if p.native.is_some() && crate::native::checkable(p) && crate::native::check_now(&p.name) {
-            let written = self.written_ranges(p);
+        if let Some(written) = (p.native.is_some() && crate::native::checkable(p))
+            .then(|| self.written_ranges(p))
+            .flatten()
+            .filter(|_| crate::native::check_now(&p.name))
+        {
             // SAFETY: an open list with everything set.
             crate::native::check(list, p, &written, || unsafe { list.list.Dispatch(x, y, z) });
         } else {
@@ -5965,8 +5968,11 @@ impl State {
                 counter.as_ref().map_or(0, |(s, at)| s.offset(*at)),
             )
         };
-        if kind == DISPATCH && p.native.is_some() && crate::native::checkable(p) && crate::native::check_now(&p.name) {
-            let written = self.written_ranges(p);
+        if let Some(written) = (kind == DISPATCH && p.native.is_some() && crate::native::checkable(p))
+            .then(|| self.written_ranges(p))
+            .flatten()
+            .filter(|_| crate::native::check_now(&p.name))
+        {
             crate::native::check(list, p, &written, execute);
         } else {
             execute();
