@@ -49,15 +49,19 @@ def programs(path):
                     yield prog
                 _, h, w64, vgprs, code = line.split()
                 prog = dict(hash=h, w64=w64 == "1", vgprs=int(vgprs), code=bytes.fromhex(code), insts=[],
-                            layout={}, sites={}, constants=[], why=[], lanes=False)
-            elif line[:2] in ("L ", "S ", "K ", "X ") or line.strip() == "W":
+                            layout={}, sites={}, constants=[], why=[], lanes=False, used=[])
+            elif line[:2] in ("L ", "S ", "K ", "X ", "U ") or line.strip() == "W":
                 f = line.split()
                 if f[0] == "L":
                     prog["layout"][int(f[1])] = dict(root=f[2], user=int(f[3]), sgprs=int(f[4]), table=int(f[5]))
                 elif f[0] == "S":
                     uses = [] if f[5] == "-" else [u.split("@")[0] for u in f[5].split(",")]
+                    at = [] if f[5] == "-" else [int(u.split("@")[1].split(":")[0], 16) for u in f[5].split(",")]
                     prog["sites"][int(f[1], 16)] = dict(param=None if f[2] == "-" else int(f[2]),
-                                                         offset=int(f[3], 16), computed=f[4] == "1", uses=uses)
+                                                         offset=int(f[3], 16), computed=f[4] == "1", uses=uses, at=at)
+                elif f[0] == "U":
+                    prog["used"].append(dict(kind=f[1], root=f[2], user=int(f[3]), table=int(f[4]),
+                                             stride=int(f[5]), dwords=int(f[6])))
                 elif f[0] == "K":
                     prog["constants"].append(line.split(None, 1)[1].strip())
                 elif f[0] == "X":

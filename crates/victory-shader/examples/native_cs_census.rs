@@ -79,6 +79,7 @@ fn raw(args: Vec<String>) {
 /// them, for `tools/native/rdna3.py` to resolve descriptors in the program itself:
 ///
 /// - `L <param> <root type> <user SGPR> <SGPRs> <table offset dwords>` per root parameter;
+/// - `U <kind> <root type> <user SGPR> <table offset dwords> <stride> <dwords>` per used resource;
 /// - `S <offset> <param|-> <byte offset> <computed 0/1> <uses>` per scalar load (`-`: not from a
 ///   root parameter), `<uses>` the instructions that use dwords of it as a descriptor:
 ///   `<name>@<offset>:<R|S>:<first dword>` each, comma-separated (`-`: none);
@@ -93,6 +94,14 @@ fn export_sites(e: &mut impl Write, n: &victory_shader::NativeProgram) {
             e,
             "L {i} {:?} {} {} {}",
             l.root, l.user_data, l.sgprs, l.table_offset_dwords
+        )
+        .expect("export");
+    }
+    for u in &n.used {
+        writeln!(
+            e,
+            "U {:?} {:?} {} {} {} {}",
+            u.kind, u.root, u.user_data, u.table_offset_dwords, u.stride, u.dwords
         )
         .expect("export");
     }

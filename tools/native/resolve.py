@@ -92,7 +92,7 @@ def record_address(base, imm, ta, tb, soff=None):
 PLACE_MIX = [0x9E3779B1, 0x85EBCA77, 0x2C1B3C6D, 0x7FEB352D, 0x846CA68B, 0xC2B2AE3D]
 
 
-def typed_buffer(d, base, imm, t, soff=None):
+def typed_buffer(d, base, imm, t, soff=None, debug=False):
     """The host's descriptor of the typed buffer view whose record is at
     s[base] + imm (+ s[soff]), into s[d:d+3]: its slot from the places its key
     hashes to (its record carries its range, not its places), then the
@@ -105,6 +105,10 @@ def typed_buffer(d, base, imm, t, soff=None):
     out += [
         f"s_load_dwordx4 s[{d}:{d + 3}], s[{ta}:{tb}], 0x0",
         "s_waitcnt lgkmcnt(0)",
+    ]
+    if debug:
+        out += dump(range(d, d + 4), 8, t)
+    out += [
         # d: tag, key first, key second, word; the key's two places (`record_places`)
         f"s_mul_i32 s{e}, s{d + 1}, {a}",
         f"s_mul_i32 s{e + 1}, s{d + 2}, {b}",
@@ -148,8 +152,10 @@ def typed_buffer(d, base, imm, t, soff=None):
         f"s_add_u32 s{ta}, s{ta}, 0x{HOLES['heap_lo']:08x}",
         f"s_addc_u32 s{tb}, 0x{HOLES['heap_hi']:08x}, 0",
         f"s_load_dwordx4 s[{d}:{d + 3}], s[{ta}:{tb}], 0x0",
-        f"s_cmp_lg_u32 s{ts}, 0",
     ]
+    if debug:
+        out += ["s_waitcnt lgkmcnt(0)"] + dump([slot], 24, t) + dump(range(d, d + 8), 32, t)
+    out += [f"s_cmp_lg_u32 s{ts}, 0"]
     return out
 
 
@@ -218,7 +224,7 @@ RANGE_MARK = int.from_bytes(b"vRNG", "little")
 RANGE_HIGH = 20
 
 
-def constant_buffer(d, base, imm, t, debug=False, soff=None):
+def constant_buffer(d, base, imm, t, debug=False, soff=None, stride=0):
     """A raw buffer descriptor of the buffer whose record is at s[base] + imm,
     into s[d:d+3], as a translated shader finds its bytes (`record_carried`):
     a constant buffer's record names its title address and size; any other
@@ -263,6 +269,9 @@ def constant_buffer(d, base, imm, t, debug=False, soff=None):
         f"s_mov_b32 s{d + 2}, s{d + 3}",
         f"s_mov_b32 s{d + 3}, 0x{RAW_WORD3:08x}",
     ]
+    if stride:
+        # Read by index: the element stride in word 1 (bits 16-29); the range stays in bytes.
+        out += [f"s_or_b32 s{d + 1}, s{d + 1}, 0x{stride << 16:x}"]
     if debug:
         out += dump(range(d, d + 4), 48, t)
     out += [f"s_cmp_lg_u32 s{ts}, 0"]
@@ -286,6 +295,7 @@ def plan(p, texts):
     if t + (10 if DEBUG is not None else 8) > 106:
         raise ValueError(f"no room for 8 SGPRs above s{top}")
     replace, tables = {}, set()
+    text_at = {o: x for (o, _, _, _), x in zip(p["insts"], texts)}
     for (off, enc, name, words), text in zip(p["insts"], texts):
         site = p["sites"].get(off)
         if not name.startswith("s_load") and not name.startswith("s_buffer_load"):
@@ -315,11 +325,21 @@ def plan(p, texts):
         if width == 8 and all(IMAGE.match(u) for u in uses):
             replace[off] = lambda _t, d=d, b=base, i=imm, g=g, o=soff: texture(d, b, i, t, g, o)
         elif width == 4 and all(RAW.match(u) for u in uses):
-            replace[off] = lambda _t, d=d, b=base, i=imm, g=g, o=soff: constant_buffer(d, b, i, t, g, o)
+            indexed = [a for a in site["at"] if "idxen" in (text_at.get(a) or "")]
+            stride = 0
+            if indexed:
+                if len(indexed) != len(site["at"]) or layout["root"] != "Table" or soff is not None:
+                    raise ValueError(f"load at {off:x}: a buffer read by index and otherwise, or not from a table")
+                found = [u for u in p["used"] if u["root"] == "Table" and u["user"] == layout["user"]
+                         and 4 * u["table"] == int(imm, 0)]
+                if len(found) != 1 or found[0]["stride"] < 4:
+                    raise ValueError(f"load at {off:x}: no stride for a buffer read by index")
+                stride = found[0]["stride"]
+            replace[off] = lambda _t, d=d, b=base, i=imm, g=g, o=soff, s=stride: constant_buffer(d, b, i, t, g, o, s)
         elif width == 4 and all(RAW.match(u) or TYPED.match(u) for u in uses) and any(TYPED.match(u) for u in uses):
             if any(RAW.match(u) for u in uses):
                 raise ValueError(f"load at {off:x}: a buffer read both typed and raw")
-            replace[off] = lambda _t, d=d, b=base, i=imm, o=soff: typed_buffer(d, b, i, t, o)
+            replace[off] = lambda _t, d=d, b=base, i=imm, o=soff, g=g: typed_buffer(d, b, i, t, o, g)
         else:
             raise ValueError(f"load at {off:x}: x{width} used by {','.join(sorted(set(uses)))}")
         tables.add((layout["root"], layout["user"]))
