@@ -463,6 +463,20 @@ them. In ordinary runs, where the card overlaps dispatches, the frame gains only
 held by what serializes the work (some 2,260 dispatches of about 14 µs each and a thousand
 barriers a frame), not by how fast each program runs.
 
+The benchmark is also capped: in the world the title asks for a frame every 33.333 ms
+(`frame interval ... title=33.333ms` in the log), so its average cannot pass 30 fps; at half
+render scale it reaches 29.1. A GPU gain shows in the long frames only, or with the cap off
+(`VICTORY_FRAME_INTERVAL_MS=0`):
+
+| uncapped | avg fps | p50 | p99 |
+|---|---|---|---|
+| translated | 28.8, 29.5 | 34.1, 32.8 ms | 81.6, 78.3 ms |
+| 338 programs native | 29.6, 30.5 | 33.1, 31.8 ms | 81.9, 74.5 ms |
+
+About +3 % (+0.8 and +1.0 fps in each pair), the clocks the same. The qualified programs are
+44 % of compute; 31 % is in programs outside the campaign (not rewritten, or never ranked: the
+ray-tracing structure builder and walkers among them), 11 % unchecked, 10 % with differences.
+
 What the remaining differences are:
 
 - 7 of the 42 programs with far words differ by rounding only (worst relative difference
