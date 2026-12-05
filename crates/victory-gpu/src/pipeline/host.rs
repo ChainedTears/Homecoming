@@ -538,6 +538,19 @@ pub(crate) struct HostPipeline {
     /// Whether its draws may write the depth or stencil plane (true for
     /// compute).
     pub(crate) writes_depth: bool,
+    /// The native stand-in of a compute pipeline (`crate::native::stub`):
+    /// bound in its place while `crate::native::on`.
+    pub(crate) native: Option<ID3D12PipelineState>,
+}
+
+impl HostPipeline {
+    /// The pipeline state to bind: the native stand-in where there is one.
+    pub(crate) fn bound_pso(&self) -> &ID3D12PipelineState {
+        match &self.native {
+            Some(n) if crate::native::on() => n,
+            _ => &self.pso,
+        }
+    }
 }
 
 /// Logs a pipeline that gets no host pipeline, once per reason.
@@ -792,6 +805,9 @@ impl HostPipeline {
             };
             tracing::info!(?shaders, "host pipeline");
             crate::host::name(&pso, || format!("{shaders:?}"));
+            let native = bound.first().and_then(|stage| {
+                crate::native::stub(&host.device, &root, &stage.shader, stage.translated(), stage.user_data)
+            });
             #[cfg(feature = "diagnostics")]
             crate::host::tiles::named(windows::core::Interface::as_raw(&pso) as usize, true, &format!("{shaders:?}"));
             return Some(HostPipeline {
@@ -806,6 +822,7 @@ impl HostPipeline {
                 rects: false,
                 state: String::new(),
                 writes_depth: true,
+                native,
             });
         }
         let Some(g) = g else {
@@ -870,6 +887,7 @@ impl HostPipeline {
                 rects: false,
                 state: String::new(),
                 writes_depth: true,
+                native: None,
             });
         }
 
@@ -998,6 +1016,7 @@ impl HostPipeline {
             slots: g.slots(),
             inputs: g.elements(),
             rects: rect_gs.is_some(),
+            native: None,
             writes_depth: {
                 let d = &g.depth;
                 let keep = D3D12_STENCIL_OP_KEEP;

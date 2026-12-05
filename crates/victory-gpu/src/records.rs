@@ -256,6 +256,13 @@ fn places() -> Option<&'static Places> {
         .as_ref()
 }
 
+/// The card's address of the table of the views' slots (16 bytes a place).
+pub(crate) fn places_on_card() -> Option<u64> {
+    let p = places()?;
+    // SAFETY: a live buffer.
+    Some(unsafe { p.card.buffer.GetGPUVirtualAddress() } + p.card.offset)
+}
+
 fn places_of(key: u64) -> [usize; 2] {
     victory_shader::emit::record_places(key as u32, (key >> 32) as u32)
         .map(|place| place as usize % PLACES)

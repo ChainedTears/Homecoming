@@ -210,7 +210,12 @@ impl Shader {
 }
 
 #[cfg(windows)]
-impl Shader {}
+impl Shader {
+    /// The container as the title gave it.
+    pub(crate) fn container(&self) -> &[u8] {
+        &self.container
+    }
+}
 
 #[cfg(windows)]
 fn translate(container: &[u8]) -> Result<Translated, String> {

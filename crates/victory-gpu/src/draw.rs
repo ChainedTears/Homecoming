@@ -2086,7 +2086,7 @@ impl State {
         // address is another host pipeline (the list keeps the old one).
         if self.host_pipeline != p.pso.as_raw() as usize {
             // SAFETY: an open list and a live pipeline.
-            unsafe { l.SetPipelineState(&p.pso) };
+            unsafe { l.SetPipelineState(p.bound_pso()) };
             self.host_pipeline = p.pso.as_raw() as usize;
             // The title may release the pipeline before it submits the list.
             list.bind_pipeline(&p.name, &p.pso, &p.root);
@@ -2123,7 +2123,7 @@ impl State {
             {
                 unsafe {
                     l.SetComputeRootSignature(&p.root);
-                    l.SetPipelineState(&p.pso);
+                    l.SetPipelineState(p.bound_pso());
                 }
             }
             // What the shader stores through root views and raw addresses is

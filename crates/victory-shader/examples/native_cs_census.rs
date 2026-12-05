@@ -75,6 +75,76 @@ fn raw(args: Vec<String>) {
     }
 }
 
+/// The program's root layout and its scalar loads, as the translator's resource tracker sees
+/// them, for `tools/native/rdna3.py` to resolve descriptors in the program itself:
+///
+/// - `L <param> <root type> <user SGPR> <SGPRs> <table offset dwords>` per root parameter;
+/// - `S <offset> <param|-> <byte offset> <computed 0/1> <uses>` per scalar load (`-`: not from a
+///   root parameter), `<uses>` the instructions that use dwords of it as a descriptor:
+///   `<name>@<offset>:<R|S>:<first dword>` each, comma-separated (`-`: none);
+/// - `K <offset> <name> <R|S> <dwords>` per descriptor written in the code (an immediate
+///   sampler);
+/// - `X <why>` where the tracker gave up, `W` if the program has waterfall loops or keeps
+///   descriptors per lane.
+fn export_sites(e: &mut impl Write, n: &victory_shader::NativeProgram) {
+    use victory_shader::resource::{Role, Source};
+    for (i, l) in n.layout.iter().enumerate() {
+        writeln!(
+            e,
+            "L {i} {:?} {} {} {}",
+            l.root, l.user_data, l.sgprs, l.table_offset_dwords
+        )
+        .expect("export");
+    }
+    let tracked = victory_shader::spill::build(n).and_then(|p| {
+        let st = victory_shader::structure::structure(&p).ok();
+        victory_shader::resource::track(&p, &n.layout, n.stage, st.as_ref()).map(|r| (p, r))
+    });
+    let (p, r) = match tracked {
+        Ok(x) => x,
+        Err(why) => {
+            writeln!(e, "X {why}").expect("export");
+            return;
+        }
+    };
+    let at = |(b, i): (usize, usize)| p.blocks[b].insts[i].machine.offset;
+    let name = |(b, i): (usize, usize)| p.blocks[b].insts[i].name();
+    if !r.lane_copied.is_empty() || !r.waterfall.loads.is_empty() {
+        writeln!(e, "W").expect("export");
+    }
+    let mut uses: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for d in &r.descriptors {
+        let role = if d.role == Role::Sampler { 'S' } else { 'R' };
+        for leaf in d.source.leaves() {
+            match leaf {
+                Source::Loaded { load, first } => uses.entry(at(*load)).or_default().push(format!(
+                    "{}@{:x}:{role}:{first}",
+                    name(d.site),
+                    at(d.site)
+                )),
+                Source::Constant(words) => {
+                    let w: Vec<String> = words.iter().map(|w| format!("{w:08x}")).collect();
+                    writeln!(e, "K {:x} {} {role} {}", at(d.site), name(d.site), w.join(","))
+                        .expect("export");
+                }
+                other => writeln!(e, "X descriptor at {:x}: {other:?}", at(d.site)).expect("export"),
+            }
+        }
+    }
+    for (site, a) in &r.scalar {
+        let param = if a.param < n.layout.len() { a.param.to_string() } else { "-".to_owned() };
+        let u = uses.get(&at(*site)).map_or("-".to_owned(), |u| u.join(","));
+        writeln!(
+            e,
+            "S {:x} {param} {:x} {} {u}",
+            at(*site),
+            a.offset,
+            u8::from(a.dynamic.is_some())
+        )
+        .expect("export");
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let out_path = args.next().expect("OUT.tsv FILE...");
@@ -141,6 +211,7 @@ fn main() {
                     )
                     .expect("export");
                 }
+                export_sites(e, n);
             }
             if std::env::var("NATIVE_DISASM").is_ok_and(|h| h == hash) {
                 println!("{:?}", n.layout);

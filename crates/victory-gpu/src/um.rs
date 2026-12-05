@@ -415,6 +415,26 @@ pub(crate) fn mirror_over(at: u64, len: u64) -> Option<(ID3D12Resource, u64)> {
     Some((buffer.clone(), offset))
 }
 
+/// The card's address of title address 0, where every mirror made so far
+/// shows title memory at one distance from the title's own addresses (the
+/// native compute path adds it to title addresses); `None` before the first
+/// mirror, or where they lie apart.
+pub(crate) fn title_on_card() -> Option<u64> {
+    let mut delta = None;
+    for (chunk, gpu) in MIRROR_GPU.iter().enumerate() {
+        let gpu = gpu.load(Ordering::Acquire);
+        if gpu == 0 {
+            continue;
+        }
+        let d = gpu.wrapping_sub((SPACE.0 + chunk * STRIDE) as u64);
+        if delta.is_some_and(|x| x != d) {
+            return None;
+        }
+        delta = Some(d);
+    }
+    delta
+}
+
 pub(crate) fn mirrors() -> Vec<(usize, ID3D12Resource, u64)> {
     let Some(um) = get() else {
         return Vec::new();

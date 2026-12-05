@@ -119,3 +119,45 @@ index 39e4b0b..2235001 100644
      return vkd3d_get_private_data(&heap->private_store, guid, data_size, data);
  }
  
+diff --git a/libs/vkd3d/state.c b/libs/vkd3d/state.c
+index 8a552e2..fb9da41 100644
+--- a/libs/vkd3d/state.c
++++ b/libs/vkd3d/state.c
+@@ -136,6 +136,10 @@ static ULONG STDMETHODCALLTYPE d3d12_root_signature_Release(ID3D12RootSignature
+     return refcount;
+ }
+ 
++/* {3b1f7d2e-8c4a-4e5b-a6d0-91e2f4c7b805} */
++static const GUID VKD3D_XMEM_ROOT_PUSH_GUID =
++        {0x3b1f7d2e, 0x8c4a, 0x4e5b, {0xa6, 0xd0, 0x91, 0xe2, 0xf4, 0xc7, 0xb8, 0x05}};
++
+ static HRESULT STDMETHODCALLTYPE d3d12_root_signature_GetPrivateData(ID3D12RootSignature *iface,
+         REFGUID guid, UINT *data_size, void *data)
+ {
+@@ -143,6 +147,26 @@ static HRESULT STDMETHODCALLTYPE d3d12_root_signature_GetPrivateData(ID3D12RootS
+ 
+     TRACE("iface %p, guid %s, data_size %p, data %p.\n", iface, debugstr_guid(guid), data_size, data);
+ 
++    /* xmem: the push constant dword each root parameter of 32-bit constants starts at
++     * (~0u for other parameters), for native shaders that read root constants themselves. */
++    if (!memcmp(guid, &VKD3D_XMEM_ROOT_PUSH_GUID, sizeof(GUID)))
++    {
++        unsigned int i, count = root_signature->parameter_count;
++
++        if (!data_size)
++            return E_INVALIDARG;
++        if (!data || *data_size < count * sizeof(uint32_t))
++        {
++            *data_size = count * sizeof(uint32_t);
++            return data ? DXGI_ERROR_MORE_DATA : S_OK;
++        }
++        for (i = 0; i < count; i++)
++            ((uint32_t *)data)[i] = root_signature->parameters[i].parameter_type == D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS
++                    ? root_signature->parameters[i].constant.constant_index : ~0u;
++        *data_size = count * sizeof(uint32_t);
++        return S_OK;
++    }
++
+     return vkd3d_get_private_data(&root_signature->private_store, guid, data_size, data);
+ }
+ 
