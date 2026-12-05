@@ -427,6 +427,44 @@ cutscene, Series X 1440p, ray tracing on, translator switches on):
 The native programs take about 20 % less GPU time than their translations, as in M4; the frame
 rate gains 1.7 %.
 
+### 338 programs, with sensors (2026-12-05, afternoon)
+
+Three translated and three native runs, alternating, with the GPU's clock, temperature, power
+and load logged every second (`local/native/sensors.sh`):
+
+| | avg fps | 1 % low | p99 |
+|---|---|---|---|
+| translated | 26.8, 27.0 (third run: device removed after 134 s) | 12.1, 12.3 | 82.4, 81.0 ms |
+| 338 programs native | 26.9, 27.2, 27.0 | 13.1, 13.0, 12.2 | 76.5, 76.7, 82.1 ms |
+
+- Compute time in the profile: 3.72 s translated, 3.31 s native (-11 %).
+- The clocks were the same in both (2.75 to 2.77 GHz mean while busy, 77 to 80 °C, 129 W): no
+  throttling difference.
+- The frame rate gains about 0.5 %, inside the spread of runs. The 1.7 % of the 274-program
+  runs was mostly noise.
+- The third translated run lost its device with no native program in it.
+
+Why so little: compute is a small part of the frame. The profile has about 3.3 s of compute in a
+run of some 280 s (some 0.7 to 1 ms a frame), and the GPU is busy 99 % of the time at 35 to
+37 ms a frame. Compute is 2 to 3 % of the GPU's frame time, so native compute can gain at most
+a few percent even with every program native and much faster.
+
+What the remaining differences are:
+
+- 7 of the 42 programs with far words differ by rounding only (worst relative difference
+  9e-6 or less: `512416d975ace48b`, `e30970f1727063fd`, `b22a16a178976e1b`,
+  `82a2ad6d07417d36`, `36e010b53acffd77`, `fb332f777bae57fb`, `a97f7e8b86eb064f`; 4.2 % of
+  compute). They pass.
+- 12 of the rest use bitmask `ds_swizzle` (SWAP 1 or 2, which no passing program has). The
+  hardware does what the RDNA 2 ISA says (`ds_swizzle` SWAP 1, 2, 8 and 9 in wave32 and wave64,
+  0 wrong), and so does the translation (new test
+  `a_bitmask_swizzle_reads_the_lane_its_xor_names`). The cause is elsewhere in those programs.
+- The console's float mode is `0xC0` in every compute program (+0x44 of the program record),
+  as the native path sets it.
+- In `df11dcd012cd7382` one store's descriptor is an empty heap slot, but the title binds that
+  view (key 6/1, slot 7, empty in the host heap when recorded): the translation's stores through
+  it are dropped too. The difference is elsewhere.
+
 ## Next step
 
 Run `34fb51b8a0312e82` natively in the game behind a switch, with:

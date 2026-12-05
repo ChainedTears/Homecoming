@@ -1040,6 +1040,30 @@ fn a_wave64_backward_permute_stays_within_each_32_lane_half() {
     eprintln!("ran on the hardware device: each half permuted on its own");
 }
 
+/// A bitmask `ds_swizzle_b32` (and 0x1F, or 0, xor n) reads lane `l ^ n` within each group of
+/// 32 lanes: across x (n = 1), two lanes over (2), a row of 8 down (8) and diagonally (9), as
+/// the title's 8x8 depth-pyramid programs read their 2x2 neighbours. Every lane runs.
+#[test]
+fn a_bitmask_swizzle_reads_the_lane_its_xor_names() {
+    for (xor, offset) in [(1u32, 0x041Fu32), (2, 0x081F), (8, 0x201F), (9, 0x241F)] {
+        for wave64 in [true, false] {
+            let body = [
+                0x4A02_00FF,
+                0x0000_1000, // v_add_nc_u32 v1, 0x1000, v0
+                0xD8D4_0000 | offset,
+                0x0300_0001, // ds_swizzle_b32 v3, v1 offset:<offset>
+                0xBF8C_C07F, // s_waitcnt lgkmcnt(0)
+            ];
+            let Some(got) = permuted(&body, wave64) else {
+                return;
+            };
+            let want: Vec<u32> = (0..got.len() as u32).map(|l| 0x1000 + (l ^ xor)).collect();
+            assert_eq!(got, want, "xor {xor}, wave64 {wave64}");
+        }
+    }
+    eprintln!("ran on the hardware device: bitmask swizzles read lane ^ n");
+}
+
 /// EXEC is per half too: with lanes 0..39 active, lanes 32..39 read upper-half lanes 40..47,
 /// which are inactive, and get 0 although lower-half lanes 8..15 are active. Lanes 40..63
 /// keep their v3.
