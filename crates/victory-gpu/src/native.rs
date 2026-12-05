@@ -549,6 +549,9 @@ pub(crate) fn check(
         };
         let Some(k) = k else {
             tracing::warn!("native compute: check without its copies");
+            // Unchecked: the translation, as the title would see it.
+            // SAFETY: an open list with the dispatch's state set.
+            unsafe { list.list.SetPipelineState(&p.pso) };
             dispatch();
             return;
         };
@@ -557,7 +560,10 @@ pub(crate) fn check(
     }
     if places.is_empty() || total > 768 << 20 {
         tracing::info!(name = %p.name, places = places.len(), mb = total >> 20, "native compute: check skipped (nothing to compare, or too much)");
-        dispatch();
+        // Unchecked: the translation, as the title would see it.
+            // SAFETY: an open list with the dispatch's state set.
+            unsafe { list.list.SetPipelineState(&p.pso) };
+            dispatch();
         return;
     }
     let uav = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
@@ -621,9 +627,15 @@ pub(crate) fn check(
             ..Default::default()
         }]);
     };
+    // The translation runs last unless `VICTORY_NATIVE_CHECK_KEEP=native`: what the title reads
+    // after a checked dispatch is then the translation's, whatever the native program did.
+    let native_last = std::env::var("VICTORY_NATIVE_CHECK_KEEP").is_ok_and(|v| v.trim() == "native");
+    let self_check = std::env::var("VICTORY_NATIVE_CHECK_SELF").is_ok_and(|v| v.trim() == "1");
+    let other = if self_check { &p.pso } else { native };
+    let (first, second) = if native_last { (&p.pso, other) } else { (other, &p.pso) };
     copy_out(0);
     // SAFETY: an open list with the dispatch's state set.
-    unsafe { l.SetPipelineState(&p.pso) };
+    unsafe { l.SetPipelineState(first) };
     dispatch();
     global_uav();
     copy_out(1);
@@ -645,12 +657,6 @@ pub(crate) fn check(
             }
         }
     }
-    // `VICTORY_NATIVE_CHECK_SELF=1`: the translation twice (the check's own noise).
-    let second = if std::env::var("VICTORY_NATIVE_CHECK_SELF").is_ok_and(|v| v.trim() == "1") {
-        &p.pso
-    } else {
-        native
-    };
     // SAFETY: an open list with the dispatch's state set.
     unsafe { l.SetPipelineState(second) };
     dispatch();
@@ -670,6 +676,7 @@ pub(crate) fn check(
         })
         .collect();
     list.after_gpu(move || {
+        let native_last = native_last;
         let mut text = String::new();
         let (mut words, mut differ, mut worst, mut far) = (0u64, 0u64, 0f32, 0u64);
         for (k, what) in kept.iter().zip(&what) {
@@ -683,7 +690,9 @@ pub(crate) fn check(
                     Some(v)
                 }
             };
-            let (Some(x), Some(y)) = (read(&k.a), read(&k.b)) else {
+            // x: the translation's result, y: the native program's.
+            let (ra, rb) = if native_last { (&k.a, &k.b) } else { (&k.b, &k.a) };
+            let (Some(x), Some(y)) = (read(ra), read(rb)) else {
                 continue;
             };
             let (mut n, mut first, mut far_here) = (0u64, None, 0u64);
