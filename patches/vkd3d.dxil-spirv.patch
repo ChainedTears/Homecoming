@@ -1,5 +1,5 @@
 diff --git a/opcodes/converter_impl.hpp b/opcodes/converter_impl.hpp
-index 690e7650..508945a3 100644
+index 690e765..508945a 100644
 --- a/opcodes/converter_impl.hpp
 +++ b/opcodes/converter_impl.hpp
 @@ -714,6 +714,7 @@ struct Converter::Impl
@@ -11,10 +11,18 @@ index 690e7650..508945a3 100644
  	spv::Id rasterizer_sample_count_id = 0;
  	spv::Id shader_record_buffer_id = 0;
 diff --git a/opcodes/dxil/dxil_ray_tracing.cpp b/opcodes/dxil/dxil_ray_tracing.cpp
-index bdb2a05e..77c0dec2 100644
+index bdb2a05..6c3ba14 100644
 --- a/opcodes/dxil/dxil_ray_tracing.cpp
 +++ b/opcodes/dxil/dxil_ray_tracing.cpp
-@@ -322,6 +322,46 @@ bool emit_ray_tracing_primitive_index_instruction(Converter::Impl &impl, const l
+@@ -28,6 +28,7 @@
+ #include "opcodes/converter_impl.hpp"
+ #include "spirv_module.hpp"
+ #include "logging.hpp"
++#include <stdio.h>
+ 
+ namespace dxil_spv
+ {
+@@ -322,6 +323,60 @@ bool emit_ray_tracing_primitive_index_instruction(Converter::Impl &impl, const l
  	return emit_ray_tracing_load_uint(impl, inst, spv::BuiltInPrimitiveId);
  }
  
@@ -58,32 +66,50 @@ index bdb2a05e..77c0dec2 100644
 +	return true;
 +}
 +
++bool emit_radv_native_program_instruction(Converter::Impl &impl, const llvm::CallInst *instruction)
++{
++	uint32_t low = 0, high = 0;
++	if (instruction->getNumOperands() < 3 ||
++	    !get_constant_operand(instruction, 1, &low) ||
++	    !get_constant_operand(instruction, 2, &high))
++		return false;
++
++	char marker[64];
++	snprintf(marker, sizeof(marker), "radv.native:%08x%08x", high, low);
++	impl.builder().addModuleProcessed(marker);
++	return true;
++}
++
  bool emit_ray_tracing_ray_flags_instruction(Converter::Impl &impl, const llvm::CallInst *inst)
  {
  	return emit_ray_tracing_load_uint(impl, inst, spv::BuiltInIncomingRayFlagsKHR);
 diff --git a/opcodes/dxil/dxil_ray_tracing.hpp b/opcodes/dxil/dxil_ray_tracing.hpp
-index 5e213768..a8b8f093 100644
+index 5e21376..b998954 100644
 --- a/opcodes/dxil/dxil_ray_tracing.hpp
 +++ b/opcodes/dxil/dxil_ray_tracing.hpp
-@@ -30,6 +30,8 @@ namespace dxil_spv
+@@ -30,6 +30,10 @@ namespace dxil_spv
  {
  spv::Id emit_temp_storage_copy(Converter::Impl &impl, const llvm::Value *value, spv::StorageClass storage);
  void emit_temp_storage_resolve(Converter::Impl &impl, const llvm::Value *real_value, spv::Id temp_storage);
 +static constexpr uint32_t RadvBvh64IntersectRayOpcode = 0x56424836;
 +bool emit_radv_bvh64_intersect_ray_instruction(Converter::Impl &impl, const llvm::CallInst *instruction);
++static constexpr uint32_t RadvNativeProgramOpcode = 0x5654414e;
++bool emit_radv_native_program_instruction(Converter::Impl &impl, const llvm::CallInst *instruction);
  bool emit_trace_ray_instruction(Converter::Impl &impl, const llvm::CallInst *instruction);
  bool emit_dispatch_rays_index_instruction(Converter::Impl &impl, const llvm::CallInst *instruction);
  bool emit_dispatch_rays_dimensions_instruction(Converter::Impl &impl, const llvm::CallInst *instruction);
 diff --git a/opcodes/opcodes_dxil_builtins.cpp b/opcodes/opcodes_dxil_builtins.cpp
-index 94f5d3f0..7b22c4a9 100644
+index 94f5d3f..f65eaac 100644
 --- a/opcodes/opcodes_dxil_builtins.cpp
 +++ b/opcodes/opcodes_dxil_builtins.cpp
-@@ -466,6 +466,9 @@ bool emit_dxil_instruction(Converter::Impl &impl, const llvm::CallInst *instruct
+@@ -466,6 +466,11 @@ bool emit_dxil_instruction(Converter::Impl &impl, const llvm::CallInst *instruct
  	if (!get_constant_operand(instruction, 0, &opcode))
  		return false;
  
 +	if (opcode == RadvBvh64IntersectRayOpcode)
 +		return emit_radv_bvh64_intersect_ray_instruction(impl, instruction);
++	if (opcode == RadvNativeProgramOpcode)
++		return emit_radv_native_program_instruction(impl, instruction);
 +
  	if (opcode >= unsigned(DXIL::Op::Count))
  	{

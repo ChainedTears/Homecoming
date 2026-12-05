@@ -60,6 +60,7 @@ pub(crate) mod list;
 mod material_demand;
 #[cfg(windows)]
 mod memory;
+mod native;
 pub mod object;
 #[cfg(windows)]
 mod pillarbox;

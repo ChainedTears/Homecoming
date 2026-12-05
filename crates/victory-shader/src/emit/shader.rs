@@ -118,6 +118,10 @@ pub const USER_MEMORY_CARD: u32 = 0x10A;
 /// extent, origin, direction and inverse direction (ten floats); four
 /// dwords back. The host's shader compiler makes the instruction of it.
 pub const OP_BVH64_INTERSECT_RAY: u32 = 0x5642_4836;
+/// The DXIL operation of ours naming a native program (two dwords: its key,
+/// low then high): the host's shader compiler records it for the driver
+/// (`radv.native:<key>`), which runs that program in the shader's place.
+pub const OP_NATIVE_PROGRAM: u32 = 0x5654_414E;
 
 pub const USER_RECORDS: u32 = 0x107;
 pub const RECORDS_SPACE: u32 = 0x40_0000;

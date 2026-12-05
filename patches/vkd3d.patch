@@ -63,3 +63,59 @@ index 08b9e26..9b25f15 100644
              {
                  VkDeviceSize useable_size =
                      device->device_info.descriptor_heap_properties.maxResourceHeapSize -
+diff --git a/libs/vkd3d/resource.c b/libs/vkd3d/resource.c
+index 39e4b0b..2235001 100644
+--- a/libs/vkd3d/resource.c
++++ b/libs/vkd3d/resource.c
+@@ -9167,6 +9167,10 @@ static ULONG STDMETHODCALLTYPE d3d12_descriptor_heap_Release(ID3D12DescriptorHea
+     return refcount;
+ }
+ 
++/* {7a3e5c11-0b6d-4c2e-9f41-58d2a1c0e6b3} */
++static const GUID VKD3D_XMEM_HEAP_PLACE_GUID =
++        {0x7a3e5c11, 0x0b6d, 0x4c2e, {0x9f, 0x41, 0x58, 0xd2, 0xa1, 0xc0, 0xe6, 0xb3}};
++
+ static HRESULT STDMETHODCALLTYPE d3d12_descriptor_heap_GetPrivateData(ID3D12DescriptorHeap *iface,
+         REFGUID guid, UINT *data_size, void *data)
+ {
+@@ -9174,6 +9178,40 @@ static HRESULT STDMETHODCALLTYPE d3d12_descriptor_heap_GetPrivateData(ID3D12Desc
+ 
+     TRACE("iface %p, guid %s, data_size %p, data %p.\n", iface, debugstr_guid(guid), data_size, data);
+ 
++    /* xmem: where a shader-visible heap's descriptors lie on the GPU, for native shaders
++     * that load descriptors themselves: GPU address of descriptor 0, the host mapping
++     * of descriptor 0, the size of one descriptor, how many there are, and where in a
++     * descriptor a raw buffer view and the planar metadata are packed (0: not packed). */
++    if (!memcmp(guid, &VKD3D_XMEM_HEAP_PLACE_GUID, sizeof(GUID)))
++    {
++        struct { uint64_t va; uint64_t host; uint32_t stride; uint32_t count; uint32_t raw; uint32_t metadata; } place;
++        uint64_t first = 0;
++
++        if (!data_size)
++            return E_INVALIDARG;
++        if (!data)
++        {
++            *data_size = sizeof(place);
++            return S_OK;
++        }
++        if (*data_size < sizeof(place) || !heap->descriptor_buffer.va)
++            return DXGI_ERROR_NOT_FOUND;
++        if (heap->desc.Type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
++            first = heap->device->bindless_state.heap.redzone_size;
++        place.va = heap->descriptor_buffer.va + first;
++        place.host = (uint64_t)(uintptr_t)heap->descriptor_buffer.host_allocation;
++        if (place.host)
++            place.host += first;
++        place.stride = heap->desc.Type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV
++                ? heap->device->bindless_state.cbv_srv_uav_size : heap->device->bindless_state.sampler_size;
++        place.count = heap->desc.NumDescriptors;
++        place.raw = heap->device->bindless_state.packed_raw_buffer_offset;
++        place.metadata = heap->device->bindless_state.packed_metadata_offset;
++        memcpy(data, &place, sizeof(place));
++        *data_size = sizeof(place);
++        return S_OK;
++    }
++
+     return vkd3d_get_private_data(&heap->private_store, guid, data_size, data);
+ }
+ 

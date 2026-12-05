@@ -214,7 +214,7 @@ index e200bcb..f50274d 100644
     void (*ctx_destroy)(struct radeon_winsys_ctx *ctx);
  
 diff --git a/src/amd/vulkan/radv_shader.c b/src/amd/vulkan/radv_shader.c
-index a47775a..2ef2e6f 100644
+index a47775a..59d99d6 100644
 --- a/src/amd/vulkan/radv_shader.c
 +++ b/src/amd/vulkan/radv_shader.c
 @@ -472,6 +472,17 @@ ycbcr_conversion_lookup(const void *data, uint32_t set, uint32_t binding, uint32
@@ -245,7 +245,7 @@ index a47775a..2ef2e6f 100644
        const struct nir_lower_sysvals_to_varyings_options sysvals_to_varyings = {
           .point_coord = true,
           .primitive_id = nir->info.stage == MESA_SHADER_FRAGMENT,
-@@ -3520,6 +3534,162 @@ radv_set_stage_key_robustness(const struct vk_pipeline_robustness_state *rs, mes
+@@ -3520,6 +3534,222 @@ radv_set_stage_key_robustness(const struct vk_pipeline_robustness_state *rs, mes
        key->vertex_robustness1 = 1u;
  }
  
@@ -308,8 +308,11 @@ index a47775a..2ef2e6f 100644
 +      return NULL;
 +   struct radv_native_cs_header h;
 +   uint32_t *body = NULL;
-+   bool ok = fread(&h, sizeof(h), 1, f) == 1 && h.magic == 0x53434e52 && h.version == 1 && !(h.code_bytes & 3) &&
-+             h.code_bytes && h.user_sgprs <= 32;
++   uint32_t map[32][2];
++   bool ok = fread(&h, sizeof(h), 1, f) == 1 && h.magic == 0x53434e52 && (h.version == 1 || h.version == 2) &&
++             !(h.code_bytes & 3) && h.code_bytes && h.user_sgprs <= 32;
++   if (ok && h.version == 2)
++      ok = fread(map, 8, h.user_sgprs, f) == h.user_sgprs;
 +   if (ok) {
 +      body = malloc(h.code_bytes);
 +      ok = body && fread(body, h.code_bytes, 1, f) == 1;
@@ -320,17 +323,72 @@ index a47775a..2ef2e6f 100644
 +   const unsigned wave = h.wave64 ? 64 : 32;
 +   ok = ok && stage->info.wave_size == wave && args->ac.local_invocation_ids_packed.used;
 +   for (unsigned i = 0; ok && i < 3; i++)
-+      ok = args->ac.workgroup_ids[i].used;
++      ok = args->ac.workgroup_ids[i].used || (h.version == 2 && !(h.rsrc2 & (1u << (7 + i))));
++   if (h.version == 2 && (h.rsrc2 & (1u << 10)) && !args->ac.tg_size.used)
++      ok = false;
 +   if (!ok) {
 +      fprintf(stderr, "radv: native compute %s not used\n", key);
 +      free(body);
 +      return NULL;
 +   }
 +
-+   uint32_t pro[64];
++   uint32_t pro[256];
 +   unsigned n = 0;
 +#define MOV(d, s) pro[n++] = 0xbe800000u | (d) << 16 | (s)
-+   if ((args->ac.inline_push_const_mask & 3) == 3) {
++   if (h.version == 2) {
++      const uint64_t inl = args->ac.inline_push_const_mask;
++      unsigned lo = ~0u, hi = 0;
++      for (unsigned k = 0; k < h.user_sgprs; k++) {
++         const uint32_t p = map[k][0];
++         if (p == ~0u || (p < 64 && (inl >> p & 1)))
++            continue;
++         lo = MIN2(lo, p);
++         hi = MAX2(hi, p);
++      }
++      if (lo != ~0u && (!args->ac.push_constants.used || hi - (lo & ~15u) >= 32)) {
++         fprintf(stderr, "radv: native compute %s not used: push constants %u-%u out of reach\n", key, lo, hi);
++         free(body);
++         return NULL;
++      }
++      for (unsigned i = 0; i < 3; i++) {
++         if (args->ac.workgroup_ids[i].used)
++            MOV(102 + i, radv_native_arg_reg(args, args->ac.workgroup_ids[i]));
++      }
++      if (args->ac.tg_size.used)
++         MOV(105, radv_native_arg_reg(args, args->ac.tg_size));
++      for (unsigned k = 0; k < h.user_sgprs; k++) {
++         const uint32_t p = map[k][0];
++         if (p < 64 && (inl >> p & 1))
++            MOV(64 + k, radv_native_arg_reg(args, args->ac.inline_push_consts[util_bitcount64(inl & BITFIELD64_MASK(p))]));
++      }
++      if (lo != ~0u) {
++         const unsigned base = lo & ~15u;
++         MOV(98, radv_native_arg_reg(args, args->ac.push_constants));
++         pro[n++] = 0xbe800000u | 99 << 16 | 0xff;
++         pro[n++] = compiler_info->hw.address32_hi;
++         pro[n++] = 0xf4100000u | 32 << 6 | 98 >> 1;
++         pro[n++] = 0xf8000000u | (base * 4);
++         pro[n++] = 0xf4100000u | 48 << 6 | 98 >> 1;
++         pro[n++] = 0xf8000000u | (base * 4 + 64);
++         pro[n++] = 0xbf89fc07u;
++         for (unsigned k = 0; k < h.user_sgprs; k++) {
++            const uint32_t p = map[k][0];
++            if (p != ~0u && !(p < 64 && (inl >> p & 1)))
++               MOV(64 + k, 32 + p - base);
++         }
++      }
++      for (unsigned k = 0; k < h.user_sgprs; k++) {
++         if (map[k][0] == ~0u) {
++            pro[n++] = 0xbe800000u | k << 16 | 0xff;
++            pro[n++] = map[k][1];
++         } else if (map[k][1]) {
++            pro[n++] = 0x80000000u | k << 16 | 0xff << 8 | (64 + k);
++            pro[n++] = map[k][1];
++         } else {
++            MOV(k, 64 + k);
++         }
++      }
++   } else if ((args->ac.inline_push_const_mask & 3) == 3) {
 +      MOV(100, radv_native_arg_reg(args, args->ac.inline_push_consts[0]));
 +      MOV(101, radv_native_arg_reg(args, args->ac.inline_push_consts[1]));
 +   } else if (args->ac.push_constants.used) {
@@ -341,16 +399,18 @@ index a47775a..2ef2e6f 100644
 +      free(body);
 +      return NULL;
 +   }
-+   for (unsigned i = 0; i < 3; i++)
-+      MOV(102 + i, radv_native_arg_reg(args, args->ac.workgroup_ids[i]));
-+   if (args->ac.tg_size.used)
-+      MOV(105, radv_native_arg_reg(args, args->ac.tg_size));
-+   pro[n++] = 0xbf89fc07u;
-+   for (unsigned base = 0; base < h.user_sgprs; base += 16) {
-+      pro[n++] = 0xf4100000u | base << 6 | 100 >> 1;
-+      pro[n++] = 0xf8000000u | (base * 4);
++   if (h.version == 1) {
++      for (unsigned i = 0; i < 3; i++)
++         MOV(102 + i, radv_native_arg_reg(args, args->ac.workgroup_ids[i]));
++      if (args->ac.tg_size.used)
++         MOV(105, radv_native_arg_reg(args, args->ac.tg_size));
++      pro[n++] = 0xbf89fc07u;
++      for (unsigned base = 0; base < h.user_sgprs; base += 16) {
++         pro[n++] = 0xf4100000u | base << 6 | 100 >> 1;
++         pro[n++] = 0xf8000000u | (base * 4);
++      }
++      pro[n++] = 0xbf89fc07u;
 +   }
-+   pro[n++] = 0xbf89fc07u;
 +   unsigned next = h.user_sgprs;
 +   for (unsigned i = 0; i < 3; i++) {
 +      if (h.rsrc2 & (1u << (7 + i)))

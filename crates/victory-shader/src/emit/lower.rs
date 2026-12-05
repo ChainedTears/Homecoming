@@ -2121,6 +2121,23 @@ thread_local! {
     static FIRST_HALF_PAIRS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+thread_local! {
+    /// The key of the console program a translation names for the host's
+    /// driver to run in its place ([`with_native_marker`]).
+    static NATIVE_MARKER: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Translates with a marker naming the native program `key`
+/// ([`super::shader::OP_NATIVE_PROGRAM`]): a driver that holds a native
+/// program of that key runs it instead of the translation, with the
+/// translation's bindings. Compute only.
+pub fn with_native_marker<R>(key: u64, translate: impl FnOnce() -> R) -> R {
+    let before = NATIVE_MARKER.replace(Some(key));
+    let result = translate();
+    NATIVE_MARKER.set(before);
+    result
+}
+
 /// Runs `translate` with first halves of interpolations evaluated as the
 /// pair they start: the translation of a program refused with
 /// [`FIRST_HALF`].
@@ -3370,6 +3387,23 @@ impl<'a> Lower<'a> {
     fn run(mut self, counted: bool, exits: bool) -> Result<Lowered, Stop> {
         let p = self.x.p;
         self.halves_only = self.places_read_as_halves();
+        if let Some(key) = NATIVE_MARKER.get()
+            && self.s.threads.is_some()
+        {
+            // The host's driver runs the console program `key` in this one's
+            // place (`with_native_marker`).
+            let entry = self.s.entry;
+            let void = self.s.t.void;
+            let (low, high) = (self.s.m.i32(key as u32), self.s.m.i32((key >> 32) as u32));
+            self.s.op(
+                entry,
+                "nativeProgram",
+                Attr::NoDuplicate,
+                void,
+                super::shader::OP_NATIVE_PROGRAM,
+                &[low, high],
+            );
+        }
         if counted {
             self.maybe_partial_wave = true;
             // Before anything else, so that wave counts, reads of the first
