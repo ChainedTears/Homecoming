@@ -247,6 +247,10 @@ def rewrite_sdwa(text, scratch):
         return out, used
     if dst_sel == "DWORD":
         out.append(f"{main_op}_e64 {dst}, {', '.join(args)}{clamp}{omod}")
+        # A 16-bit result: SDWA's padding zeroes the high half, the plain instruction keeps it.
+        result = next((t for t in main_op.split("_")[1:] if re.fullmatch(r"[fiub]\d+", t)), "")
+        if result.endswith("16") and unused == "UNUSED_PAD":
+            out.append(f"v_and_b32 {dst}, 0xffff, {dst}")
         return out, used
     off, width = SEL[dst_sel]
     r = f"v{scratch + used}"

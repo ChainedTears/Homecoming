@@ -184,6 +184,14 @@ int main(int argc, char **argv)
    CHECK(vkGetQueryPoolResults(dev, qp, 0, 2, sizeof(ts), ts, 8, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
 
    const uint32_t *o = out.map;
+   const char *dump = getenv("HARNESS_DUMP");
+   if (dump) {
+      FILE *d = fopen(dump, "wb");
+      fwrite(o, 16, n, d);
+      fclose(d);
+      printf("wave%u, %u threads: dumped\n", wave, n);
+      return 0;
+   }
    uint32_t bad = 0;
    for (uint32_t i = 0; i < n; i++) {
       const uint32_t t = i % 64, xi = x[i];

@@ -5955,7 +5955,7 @@ impl State {
             kind == INDEXED,
             Some((kind, stride, max, arguments, count)),
         );
-        unsafe {
+        let execute = || unsafe {
             list.list.ExecuteIndirect(
                 &signature,
                 max,
@@ -5965,6 +5965,12 @@ impl State {
                 counter.as_ref().map_or(0, |(s, at)| s.offset(*at)),
             )
         };
+        if kind == DISPATCH && p.native.is_some() && crate::native::check_now(&p.name) {
+            let written = self.written_ranges(p);
+            crate::native::check(list, p, &written, execute);
+        } else {
+            execute();
+        }
         #[cfg(feature = "diagnostics")]
         drop(_sample);
         #[cfg(feature = "diagnostics")]

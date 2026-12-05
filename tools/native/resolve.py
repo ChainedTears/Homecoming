@@ -166,12 +166,12 @@ def typed_buffer(d, base, imm, t, soff=None, debug=False):
 
 
 def dump(regs, word, t):
-    """Stores SGPRs `regs` at debug word `word` on (s[t+10:t+11] the address, v[DEBUG_VGPR] a scratch)."""
-    v, z = DEBUG_VGPR, DEBUG_VGPR + 1
-    out = [f"s_mov_b32 s{t + 10}, 0x{HOLES['debug_lo']:08x}", f"s_mov_b32 s{t + 11}, 0x{HOLES['debug_hi']:08x}",
-           f"v_mov_b32 v{z}, 0"]
+    """Stores SGPRs `regs` at debug word `word` on (v[DEBUG_VGPR+1:+2] the address, v[DEBUG_VGPR]
+    the value: no SGPR of the program's)."""
+    v, a = DEBUG_VGPR, DEBUG_VGPR + 1
+    out = [f"v_mov_b32 v{a}, 0x{HOLES['debug_lo']:08x}", f"v_mov_b32 v{a + 1}, 0x{HOLES['debug_hi']:08x}"]
     for i, r in enumerate(regs):
-        out += [f"v_mov_b32 v{v}, s{r}", f"global_store_dword v{z}, v{v}, s[{t + 10}:{t + 11}] offset:{4 * (word + i)}"]
+        out += [f"v_mov_b32 v{v}, s{r}", f"global_store_dword v[{a}:{a + 1}], v{v}, off offset:{4 * (word + i)}"]
     return out
 
 
@@ -341,7 +341,9 @@ def spilled(lines, t, lane_vgpr, w64, count=TEMPS):
     """`lines` with s[t:t+TEMPS] kept in lanes of v[lane_vgpr] around them (the program uses
     them): the lane writes ignore EXEC, the waits cover a VALU's SGPR write before scalar use
     and, in wave64, an SGPR a VALU read as a lane mask written by SALU in between."""
-    save = [f"v_writelane_b32 v{lane_vgpr}, s{t + i}, {i}" for i in range(count)]
+    # (The program's own scalar loads into those SGPRs land first: one still in flight would land
+    # on the lookup's temporaries.)
+    save = ["s_waitcnt lgkmcnt(0)"] + [f"v_writelane_b32 v{lane_vgpr}, s{t + i}, {i}" for i in range(count)]
     back = [f"v_readlane_b32 s{t + i}, v{lane_vgpr}, {i}" for i in range(count)]
     return save + lines + back + ["s_waitcnt_depctr 0xf1fe" if w64 else "s_waitcnt_depctr 0xf1ff"]
 
@@ -358,7 +360,7 @@ def plan(p, texts):
         raise ValueError("tracker: " + p["why"][0][:120])
     top = max_sgpr(texts)
     room = (top + 4) & ~3
-    need = TEMPS + (2 if DEBUG is not None else 0)
+    need = TEMPS
     lane_vgpr = p["vgprs"] + 14
     replace, tables, sampler_tables = {}, set(), set()
     text_at = {o: x for (o, _, _, _), x in zip(p["insts"], texts)}
@@ -455,8 +457,6 @@ def plan(p, texts):
         raise ValueError("a table read for samplers and views")
     p["sampler_tables"] = sorted(sampler_tables)
     if DEBUG is not None:
-        if room + need > 106:
-            raise ValueError("no room for debug words")
         first = next(o for o, _, n, _ in p["insts"] if n != "v_nop")
         inner = replace.get(first)
         replace[first] = lambda text, inner=inner: dump(range(8), 0, room) + (inner(text) if inner else [text])
@@ -528,7 +528,7 @@ def main():
         rsrc2 = census.get(p["hash"])
         if rsrc2 is None:
             raise ValueError(f"{p['hash']}: not in {census_path}")
-        vgprs = max(p["vgprs"] + extra, DEBUG_VGPR + 2 if DEBUG is not None else 0)
+        vgprs = max(p["vgprs"] + extra, DEBUG_VGPR + 3 if DEBUG is not None else 0)
         meta = dict(hash=p["hash"], wave64=p["w64"], vgprs=vgprs, sgprs=sgprs, tables=tables,
                     descriptors=len(replace), holes=holes, notes=dict(notes))
         json.dump(meta, open(base + ".json", "w"), indent=1)
