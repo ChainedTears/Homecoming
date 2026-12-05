@@ -30,6 +30,10 @@ pub(crate) struct HeapPlace {
 
 const HEAP_PLACE: GUID = GUID::from_u128(0x7a3e5c11_0b6d_4c2e_9f41_58d2a1c0e6b3);
 
+/// The shader-visible sampler heaps made so far: native programs that read
+/// samplers from the heap take the one there is.
+static SAMPLER_HEAPS: std::sync::Mutex<Vec<HeapPlace>> = std::sync::Mutex::new(Vec::new());
+
 /// Asks vkd3d-proton where `heap` lies, for the log. A vkd3d-proton without
 /// the question says nothing.
 pub(crate) fn heap_made(heap: &ID3D12DescriptorHeap, sampler: bool) {
@@ -40,6 +44,9 @@ pub(crate) fn heap_made(heap: &ID3D12DescriptorHeap, sampler: bool) {
     if asked.is_err() || size as usize != size_of::<HeapPlace>() || place.va == 0 {
         tracing::debug!(sampler, "native compute: the host does not say where its heap lies");
         return;
+    }
+    if sampler {
+        SAMPLER_HEAPS.lock().unwrap_or_else(|e| e.into_inner()).push(place);
     }
     tracing::info!(
         sampler,
@@ -120,6 +127,7 @@ fn layout_of(container: &[u8]) -> Option<Vec<victory_shader::native::RootParam>>
 }
 
 struct Meta {
+    sampler_tables: Vec<u32>,
     wave64: bool,
     vgprs: u32,
     sgprs: u32,
@@ -128,7 +136,7 @@ struct Meta {
 }
 
 fn read_meta(text: &str) -> Option<Meta> {
-    let mut m = Meta { wave64: false, vgprs: 0, sgprs: 0, rsrc2: 0, holes: Vec::new() };
+    let mut m = Meta { sampler_tables: Vec::new(), wave64: false, vgprs: 0, sgprs: 0, rsrc2: 0, holes: Vec::new() };
     for line in text.lines() {
         let mut f = line.split_whitespace();
         match f.next()? {
@@ -136,6 +144,7 @@ fn read_meta(text: &str) -> Option<Meta> {
             "vgprs" => m.vgprs = f.next()?.parse().ok()?,
             "sgprs" => m.sgprs = f.next()?.parse().ok()?,
             "rsrc2" => m.rsrc2 = f.next()?.parse().ok()?,
+            "sampler_tables" => m.sampler_tables = f.map(|x| x.parse().ok()).collect::<Option<Vec<u32>>>()?,
             "hole" => {
                 let name = f.next()?.to_owned();
                 let at = f.map(|x| x.parse().ok()).collect::<Option<Vec<usize>>>()?;
@@ -194,6 +203,7 @@ fn make_stub(
     let title = crate::um::title_on_card().ok_or("title memory not on the card at one distance")?;
     let places = crate::records::places_on_card().ok_or("no table of the views' slots")?;
     let heap = heap_place(&crate::records::canon().host.heap).ok_or("the host does not say where its view heap lies")?;
+    let rtable = crate::records::table_on_card().ok_or("no table of the views by record")?;
     let debug = if meta.holes.iter().any(|(n, _)| n == "debug_lo") {
         let host = crate::host::host().ok_or("no host")?;
         let (buffer, data) = host.upload_buffer(256).ok_or("no buffer for debug words")?;
@@ -219,6 +229,19 @@ fn make_stub(
             "heap_lo" => heap.va as u32,
             "heap_hi" => (heap.va >> 32) as u32,
             "heap_stride" => heap.stride,
+            "sampler_lo" | "sampler_hi" | "sampler_stride" => {
+                let heaps = SAMPLER_HEAPS.lock().unwrap_or_else(|e| e.into_inner());
+                let [only] = heaps.as_slice() else {
+                    return Err("not one sampler heap");
+                };
+                match name.as_str() {
+                    "sampler_lo" => only.va as u32,
+                    "sampler_hi" => (only.va >> 32) as u32,
+                    _ => only.stride,
+                }
+            }
+            "rtable_lo" => rtable as u32,
+            "rtable_hi" => (rtable >> 32) as u32,
             _ => return Err("a placeholder this build does not know"),
         };
         for &a in at {
@@ -251,6 +274,10 @@ fn make_stub(
             Some(p) => {
                 let dword = k - u32::from(p.user_data);
                 match p.root {
+                    // A table of samplers is given as its offset in the sampler heap.
+                    RootType::Table if meta.sampler_tables.contains(&u32::from(p.user_data)) => {
+                        word(RootType::Table, p.slot, dword).map_or([u32::MAX, 0], |w| [w, 0])
+                    }
                     RootType::Table => word(RootType::Table, p.slot, dword).map_or([u32::MAX, 0], |w| [w, space]),
                     RootType::Constants => word(RootType::Constants, p.slot, dword).map_or([u32::MAX, 0], |w| [w, 0]),
                     // The view heap's title address, which the translation reads as the host's
@@ -289,19 +316,31 @@ fn make_stub(
     let dir = unix_path(&to);
     let _ = std::fs::create_dir_all(&dir);
     std::fs::write(dir.join(format!("{key:016x}.bin")), &file).map_err(|_| "cannot write into RADV_NATIVE_DIR")?;
-    let marked = victory_shader::emit::with_native_marker(key, || {
-        victory_shader::emit::translate(shader.container())
-    })
-    .map_err(|_| "the marked translation failed")?;
-    if marked.user_data != t.host.user_data {
-        return Err("the marked translation reads other user data");
-    }
+    // Translated once per native program file, for every pipeline of the shader.
+    static MARKED: std::sync::Mutex<Option<std::collections::HashMap<u64, std::sync::Arc<Vec<u8>>>>> =
+        std::sync::Mutex::new(None);
+    let known = MARKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).get(&key).cloned();
+    let dxil = match known {
+        Some(d) => d,
+        None => {
+            let marked = victory_shader::emit::with_native_marker(key, || {
+                victory_shader::emit::translate(shader.container())
+            })
+            .map_err(|_| "the marked translation failed")?;
+            if marked.user_data != t.host.user_data {
+                return Err("the marked translation reads other user data");
+            }
+            let d = std::sync::Arc::new(marked.dxil);
+            MARKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).insert(key, d.clone());
+            d
+        }
+    };
     let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
         // SAFETY: a borrowed pointer the description never releases.
         pRootSignature: unsafe { std::mem::transmute_copy(root) },
         CS: D3D12_SHADER_BYTECODE {
-            pShaderBytecode: marked.dxil.as_ptr().cast(),
-            BytecodeLength: marked.dxil.len(),
+            pShaderBytecode: dxil.as_ptr().cast(),
+            BytecodeLength: dxil.len(),
         },
         ..Default::default()
     };
@@ -317,7 +356,7 @@ fn make_stub(
     tracing::info!(
         hash = %shader.hash,
         translation = format_args!("{:016x}", fnv1(&t.host.dxil)),
-        stub = format_args!("{:016x}", fnv1(&marked.dxil)),
+        stub = format_args!("{:016x}", fnv1(&dxil)),
         key = format_args!("{key:016x}"),
         title = format_args!("{title:#x}"),
         places = format_args!("{places:#x}"),
@@ -330,18 +369,18 @@ fn make_stub(
     Ok(pso)
 }
 
-/// `VICTORY_NATIVE_CHECK=<n>`: the first `n` dispatches of native programs
-/// (from frame `VICTORY_NATIVE_CHECK_AT` on, default 300) run twice on the
-/// same input, translated then native, and what each wrote is compared
-/// (logged as "native compute: check").
-pub(crate) fn check_now() -> bool {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static LEFT: OnceLock<AtomicU64> = OnceLock::new();
+/// `VICTORY_NATIVE_CHECK=<n>`: the first `n` dispatches of each native
+/// program (from frame `VICTORY_NATIVE_CHECK_AT` on, default 300) run twice
+/// on the same input, translated then native, and what each wrote is
+/// compared (logged as "native compute: check").
+pub(crate) fn check_now(name: &str) -> bool {
+    static EACH: OnceLock<u64> = OnceLock::new();
     static AT: OnceLock<u64> = OnceLock::new();
-    let left = LEFT.get_or_init(|| {
-        AtomicU64::new(std::env::var("VICTORY_NATIVE_CHECK").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0))
+    static DONE: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> = std::sync::Mutex::new(None);
+    let each = *EACH.get_or_init(|| {
+        std::env::var("VICTORY_NATIVE_CHECK").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
     });
-    if left.load(Ordering::Relaxed) == 0 {
+    if each == 0 {
         return false;
     }
     let at = *AT.get_or_init(|| {
@@ -350,7 +389,10 @@ pub(crate) fn check_now() -> bool {
     if crate::frame::current() < at {
         return false;
     }
-    left.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok()
+    let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+    let n = done.get_or_insert_with(Default::default).entry(name.to_owned()).or_insert(0);
+    *n += 1;
+    *n <= each
 }
 
 /// Where this process sees a native program's debug words (`resolve.py`, NATIVE_DEBUG).

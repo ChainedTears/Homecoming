@@ -256,6 +256,14 @@ fn places() -> Option<&'static Places> {
         .as_ref()
 }
 
+/// The card's address of the table of where the views of title memory lie,
+/// by record (16 bytes a row; `victory_shader` reads it in `record_range`).
+pub(crate) fn table_on_card() -> Option<u64> {
+    let t = table()?;
+    // SAFETY: a live buffer.
+    Some(unsafe { t.buffer.GetGPUVirtualAddress() } + t.offset)
+}
+
 /// The card's address of the table of the views' slots (16 bytes a place).
 pub(crate) fn places_on_card() -> Option<u64> {
     let p = places()?;

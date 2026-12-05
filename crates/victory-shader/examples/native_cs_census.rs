@@ -80,8 +80,8 @@ fn raw(args: Vec<String>) {
 ///
 /// - `L <param> <root type> <user SGPR> <SGPRs> <table offset dwords>` per root parameter;
 /// - `U <kind> <root type> <user SGPR> <table offset dwords> <stride> <dwords>` per used resource;
-/// - `S <offset> <param|-> <byte offset> <computed 0/1> <uses>` per scalar load (`-`: not from a
-///   root parameter), `<uses>` the instructions that use dwords of it as a descriptor:
+/// - `S <offset> <param|C|M> <byte offset> <computed 0/1> <uses>` per scalar load (`C`: the
+///   program's own code, `M`: title memory by an address no root parameter gives), `<uses>` the instructions that use dwords of it as a descriptor:
 ///   `<name>@<offset>:<R|S>:<first dword>` each, comma-separated (`-`: none);
 /// - `K <offset> <name> <R|S> <dwords>` per descriptor written in the code (an immediate
 ///   sampler);
@@ -141,7 +141,13 @@ fn export_sites(e: &mut impl Write, n: &victory_shader::NativeProgram) {
         }
     }
     for (site, a) in &r.scalar {
-        let param = if a.param < n.layout.len() { a.param.to_string() } else { "-".to_owned() };
+        let param = if a.param < n.layout.len() {
+            a.param.to_string()
+        } else if a.param == victory_shader::resource::CODE {
+            "C".to_owned()
+        } else {
+            "M".to_owned()
+        };
         let u = uses.get(&at(*site)).map_or("-".to_owned(), |u| u.join(","));
         writeln!(
             e,
