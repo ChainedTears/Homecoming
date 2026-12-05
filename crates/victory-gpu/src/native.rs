@@ -409,6 +409,22 @@ fn debug_words() -> Option<String> {
     Some(format!("{words:08x?}"))
 }
 
+/// Whether two words differ as rounding does: by a small step in their
+/// lowest bits, in some way of reading them (one 32-bit value, two 16-bit
+/// halves, 11/11/10-bit fields, four bytes).
+fn near(a: u32, b: u32) -> bool {
+    let step = |x: u32, y: u32, bits: &[(u32, u32)], most: u32| {
+        bits.iter().all(|&(at, n)| {
+            let m = (1u32 << n) - 1;
+            ((x >> at) & m).abs_diff((y >> at) & m) <= most
+        })
+    };
+    a.abs_diff(b) <= 4
+        || step(a, b, &[(0, 16), (16, 16)], 2)
+        || step(a, b, &[(0, 11), (11, 11), (22, 10)], 2)
+        || step(a, b, &[(0, 8), (8, 8), (16, 8), (24, 8)], 1)
+}
+
 /// What a dispatch writes, for [`check`]: title memory (start, length), or
 /// a title texture (its host copy).
 pub(crate) enum Target {
@@ -655,7 +671,7 @@ pub(crate) fn check(
         .collect();
     list.after_gpu(move || {
         let mut text = String::new();
-        let (mut words, mut differ, mut worst) = (0u64, 0u64, 0f32);
+        let (mut words, mut differ, mut worst, mut far) = (0u64, 0u64, 0f32, 0u64);
         for (k, what) in kept.iter().zip(&what) {
             let read = |r: &ID3D12Resource| -> Option<Vec<u8>> {
                 let mut data = std::ptr::null_mut();
@@ -670,12 +686,18 @@ pub(crate) fn check(
             let (Some(x), Some(y)) = (read(&k.a), read(&k.b)) else {
                 continue;
             };
-            let (mut n, mut first) = (0u64, None);
+            let (mut n, mut first, mut far_here) = (0u64, None, 0u64);
             let mut pairs = Vec::new();
             for (i, (p, q)) in x.chunks_exact(4).zip(y.chunks_exact(4)).enumerate() {
                 if p != q {
                     n += 1;
                     first.get_or_insert(i * 4);
+                    if !near(
+                        u32::from_le_bytes(p.try_into().expect("4")),
+                        u32::from_le_bytes(q.try_into().expect("4")),
+                    ) {
+                        far_here += 1;
+                    }
                     if pairs.len() < 6 && (pairs.is_empty() || i % 4099 == 0) {
                         pairs.push(format!(
                             "{:#x}:{:08x}/{:08x}",
@@ -695,10 +717,11 @@ pub(crate) fn check(
             }
             words += k.bytes / 4;
             differ += n;
+            far += far_here;
             use std::fmt::Write;
             let _ = write!(
                 text,
-                "; {what}: {n} of {}{} {}",
+                "; {what}: {n} ({far_here} far) of {}{} {}",
                 k.bytes / 4,
                 first.map_or(String::new(), |f| format!(" from {f:#x}")),
                 pairs.join(" ")
@@ -712,6 +735,7 @@ pub(crate) fn check(
             frame,
             words,
             differ,
+            far,
             worst_relative = worst,
             places = %text,
             "native compute: check, translated against native"
