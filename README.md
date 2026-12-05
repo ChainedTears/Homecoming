@@ -54,6 +54,7 @@ are in [docs/RUNNING.md](docs/RUNNING.md).
 |---|---|
 | [docs/RUNNING.md](docs/RUNNING.md) | Requirements, building, running, configuration, presets, controls, benchmark |
 | [docs/STRIX-HALO.md](docs/STRIX-HALO.md) | Ryzen AI Max: presets, measurements, what mattered |
+| [docs/OVERNIGHT.md](docs/OVERNIGHT.md) | The full tuning log behind those findings, run by run |
 | [docs/NATIVE-CS.md](docs/NATIVE-CS.md) | Running the console's compute programs as native RDNA 3.5 code |
 | [docs/SETTINGS.md](docs/SETTINGS.md) | Every setting |
 | [docs/BUILD.md](docs/BUILD.md) | Build details and versions |

@@ -280,7 +280,7 @@ The costliest translated programs, compared with their console code:
 - **Descriptor timing.** The title writes and copies descriptors late, which is why records
   exist. The resolve step must run on the GPU in order with those writes, per dispatch. Its
   cost (one small dispatch, or a few copies, per native dispatch) eats into the gain for
-  small dispatches, which are about a third of compute time (`OVERNIGHT.md`, 03:20).
+  small dispatches, which are about a third of compute time ([OVERNIGHT.md](OVERNIGHT.md), 03:20).
 - **Unmeasured gain.** The console code is far smaller than the translation, but on RDNA 3.5 it
   is RDNA 2-scheduled code:
   - no dual issue (VOPD);

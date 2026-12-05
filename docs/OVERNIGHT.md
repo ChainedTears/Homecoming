@@ -1,7 +1,9 @@
-# strix-halo: tuning VIctory-xmem for an AMD Ryzen AI Max+ 395 (Radeon 8060S)
+# Tuning log: VIctory xmem on an AMD Ryzen AI Max+ 395 (Radeon 8060S)
 
-A running log of an unattended optimisation run (night of 2026-12-03/04), kept
-by Claude Code. Newest entries at the bottom of the log. Numbers are from this
+[Back to README](../README.md) · [Strix Halo guide](STRIX-HALO.md)
+
+A running log of an unattended optimisation run (night of 2026-12-03/04) and
+the day that followed. Newest entries at the bottom of the log. Numbers are from this
 machine only.
 
 **No game files, game code, screenshots, captures or game-derived data are in

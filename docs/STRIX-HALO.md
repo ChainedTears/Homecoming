@@ -1,10 +1,10 @@
-# VIctory-xmem on an AMD Ryzen AI Max (Radeon 8060S, "Strix Halo")
+# Homecoming on an AMD Ryzen AI Max (Radeon 8060S, "Strix Halo")
 
 [Back to README](../README.md)
 
-Notes from tuning this branch (`strix-halo`) on one Ryzen AI Max+ 395 with
+Notes from tuning this project (on its former `strix-halo` branch) on one Ryzen AI Max+ 395 with
 128 GB of unified memory. The full log, with every run, is
-[OVERNIGHT.md](../OVERNIGHT.md).
+[OVERNIGHT.md](OVERNIGHT.md).
 
 ## Quick answer
 
@@ -43,7 +43,7 @@ output scales exactly 2:1.
   `VICTORY_UNIFORM_GUEST_LOADS=1` and `VICTORY_SHADER_OPT=191` hung the GPU.
 - **GPU resets** happen now and then (about 1 run in 12 overnight, at
   different settings), always with the game's own context named innocent;
-  see OVERNIGHT.md.
+  see [OVERNIGHT.md](OVERNIGHT.md).
 
 ## Tools
 
