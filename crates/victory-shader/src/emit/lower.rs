@@ -3387,6 +3387,23 @@ impl<'a> Lower<'a> {
     fn run(mut self, counted: bool, exits: bool) -> Result<Lowered, Stop> {
         let p = self.x.p;
         self.halves_only = self.places_read_as_halves();
+        // In native compute's experiments (`VICTORY_NATIVE_CS`), a compute program that takes
+        // the view heap in a register always reads the heap's records word: its native program
+        // needs the heap's address there even where the translation finds its views otherwise.
+        if self.s.threads.is_some()
+            && super::shader::records() != 0
+            && crate::envs::var_os("VICTORY_NATIVE_CS").is_some()
+        {
+            let heaps: Vec<usize> = (0..self.x.native.layout.len())
+                .filter(|&i| {
+                    let p = &self.x.native.layout[i];
+                    p.root == RootType::ResourceHeap && p.sgprs > 0
+                })
+                .collect();
+            for i in heaps {
+                let _ = self.user(i, 0);
+            }
+        }
         if let Some(key) = NATIVE_MARKER.get()
             && self.s.threads.is_some()
         {

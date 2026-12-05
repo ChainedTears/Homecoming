@@ -136,6 +136,10 @@ fn build() -> [u8; 32] {
         if victory_shader::emit::cluster_guest_loads() {
             bytes.extend_from_slice(b"bounded guest global load clusters v2");
         }
+        // Native compute's experiments: heap programs read the heap's records word.
+        if std::env::var_os("VICTORY_NATIVE_CS").is_some() {
+            bytes.extend_from_slice(b"native compute: heap records word");
+        }
         bytes
     });
     let mut hash = blake3::Hasher::new();
