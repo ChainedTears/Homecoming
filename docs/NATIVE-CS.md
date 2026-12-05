@@ -444,10 +444,24 @@ and load logged every second (`local/native/sensors.sh`):
   runs was mostly noise.
 - The third translated run lost its device with no native program in it.
 
-Why so little: compute is a small part of the frame. The profile has about 3.3 s of compute in a
-run of some 280 s (some 0.7 to 1 ms a frame), and the GPU is busy 99 % of the time at 35 to
-37 ms a frame. Compute is 2 to 3 % of the GPU's frame time, so native compute can gain at most
-a few percent even with every program native and much faster.
+Why so little. A first reading of vkd3d's timestamp profile (about 3.3 s of compute in a run of
+some 280 s) suggested compute was 2 to 3 % of the frame. That was wrong: the profile counts only
+some 2 % of the dispatches (449,528 commands in a run that records about 72,000 dispatches a
+second). xmem's own stamps (diagnostics build) give the real split:
+
+| per frame | GPU time | how many |
+|---|---|---|
+| compute dispatches (`VICTORY_PASS_SAMPLE=1`, sampled) | 23.4 ms | 2,671 |
+| mesh draws | 10.7 ms | 3,271 |
+| other draws | 5.6 ms | 1,087 |
+| xmem's own work (`VICTORY_PORT_TIMES=1`: barriers, copies, uploads) | about 1 ms | 1,028 named barriers |
+
+With a stamp pair around every dispatch (`VICTORY_RT_STAMPS=1 VICTORY_RT_STAMPS_TOP=3000`, which
+runs them one after another), compute is 37.9 ms a frame translated and 35.0 ms with the 338
+programs native (-7.6 %). The qualified programs are 44 % of that time and native saves 16 % on
+them. In ordinary runs, where the card overlaps dispatches, the frame gains only 0.5 %: it is
+held by what serializes the work (some 2,260 dispatches of about 14 µs each and a thousand
+barriers a frame), not by how fast each program runs.
 
 What the remaining differences are:
 

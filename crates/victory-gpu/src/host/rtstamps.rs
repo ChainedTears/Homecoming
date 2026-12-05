@@ -317,7 +317,12 @@ pub(crate) fn line(frames: f64) {
     );
     let mut top: Vec<(usize, (Kind, u64, u64))> = sums.pipelines.drain().collect();
     top.sort_unstable_by_key(|(_, (_, _, t))| std::cmp::Reverse(*t));
-    for (pso, (kind, n, t)) in top.into_iter().take(12) {
+    // `VICTORY_RT_STAMPS_TOP=<n>`: how many pipelines to list (12).
+    let most = std::env::var("VICTORY_RT_STAMPS_TOP")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(12);
+    for (pso, (kind, n, t)) in top.into_iter().take(most) {
         let name = sums.names.get(&pso).map_or("?", String::as_str);
         tracing::info!(
             "renderer port RT: dispatches by their own stamps per frame: {:.2} ms in {:.1} ({}) {name}",

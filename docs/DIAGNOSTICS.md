@@ -12,6 +12,8 @@ PROFILE=diag ./build.sh
 |---|---|
 | `VICTORY_PAGE_SAMPLE=1`, `VICTORY_LOOP_PROBE=<shader hash prefix>` | Samples pages visited by a selected BVH traversal shader (diagnostics build) |
 | `VICTORY_RT_STAMPS=1` | GPU dispatch timings for comparing runs (diagnostics build) |
+| `VICTORY_RT_STAMPS_TOP=<n>` | How many pipelines the `VICTORY_RT_STAMPS` report lists (12) |
+| `VICTORY_PASS_SAMPLE=1`, `VICTORY_PORT_TIMES=1` | GPU time per frame of a sample of draws, mesh draws and dispatches; of xmem's own barriers, copies and uploads (diagnostics build) |
 | `VICTORY_RECORD`, `VICTORY_RECORD_FRAMES` | Diagnostics capture |
 | `VICTORY_SHADER_OPT=63` or `191` | `63`: default shader optimization passes. `191`: adds the experimental pass |
 | `VICTORY_NATIVE_GRAPHICS=1` | Native pipeline variants |
