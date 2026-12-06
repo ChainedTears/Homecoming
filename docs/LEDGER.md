@@ -1,0 +1,59 @@
+# The overhead ledger
+
+[Back to README](../README.md)
+
+**Goal: the only thing between the game and the hardware is the hardware.** A game run through
+Homecoming should be limited by the machine itself (its GPU, CPU and memory) the way a native
+PC port is, not by the layers that make it run. Every millisecond the translation adds is a
+tax; this file lists the taxes, what has been tried against each, and every improvement,
+however small.
+
+Machine: Ryzen AI Max+ 395 (Radeon 8060S, gfx1151), the `rt` cutscene benchmark
+(`tools/strix/bench.sh`), Series X profile at 1706x960 unless noted. The title asks for a frame
+every 33.333 ms there, so averages are capped at 30 fps (kept on by default); gains show in long
+frames, or uncapped (`VICTORY_FRAME_INTERVAL_MS=0`).
+
+## Where the frame goes (2026-12-05)
+
+GPU-bound (the GPU busy some 99 % in the world). By xmem's own timestamps, serialized:
+
+| per frame | GPU time | how many |
+|---|---|---|
+| compute dispatches | ~38 ms | ~2,300 |
+| mesh draws | ~15 ms | ~2,200 |
+| other draws | ~6 ms | ~1,100 |
+| xmem's own GPU work (barriers, copies, uploads) | ~1 ms | |
+
+(Serialized times overlap in a real frame of ~35 ms.) Details: [NATIVE-CS.md](NATIVE-CS.md).
+
+## The taxes
+
+| tax | what is known | status |
+|---|---|---|
+| Shader translation | large translated compute programs run ~26 % slower than the console's own code (half of compute time is in such programs); spills of scalar registers holding descriptor and record lookups | being measured (translator register pressure) |
+| Memory model | 9.3 GB of title memory is paged, not on the card at the title's addresses; ray-tracing walkers reach it node by node through a directory | open |
+| Work xmem adds | 110 to 170 indirect-argument clamp passes a frame, texture state transitions the console has no need for, the ray-tracing structure builder (~11 % of compute) | open |
+| One host queue | the title's compute and graphics queues run on one host queue | parked once (cross-queue waits); open |
+| CPU preparation | ~4 ms a frame on the submitting thread | open (not the limit today) |
+| First-use pipelines | compiled during play: the main cause of stutter in play | open |
+| The title's waits | ~560 a frame with work on both sides; most separate real dependencies (`VICTORY_WAIT_DEPS=1`): perhaps 10 to 20 % could go | measured |
+
+## Improvements
+
+Every measured gain, newest last. Uncapped means `VICTORY_FRAME_INTERVAL_MS=0`.
+
+| date | change | gain | how measured |
+|---|---|---|---|
+| 2026-12-04 | translator options `VICTORY_CLUSTER_GUEST_LOADS=1 VICTORY_RECORD_PLACES=1 VICTORY_RECORD_RANGES=1` (in the presets) | ~+6.5 % | cutscene benchmark |
+| 2026-12-04 | `strix` presets (Series S profile, or Series X at render scale 0.5) | +30 to 40 % over Series X default | cutscene benchmark |
+| 2026-12-05 | native compute: 338, then 583 of the title's compute programs run as the console's own code, rewritten for RDNA 3.5 (`VICTORY_NATIVE_CS`) | ~+2 % uncapped (29.3 -> 29.8 to 30.1 fps); capped, better 1 % lows and p99 in 2 of 3 runs; compute -7.6 % serialized | 4 translated and 5 native uncapped runs; per-dispatch stamps |
+
+## Tried, no gain
+
+| date | what | result |
+|---|---|---|
+| 2026-12-04 | halving xmem's texture transitions (`VICTORY_TESTED_DEPTH_READ=1`) | nothing measurable |
+| 2026-12-04 | async compute on a second host queue (`VICTORY_ASYNC_COMPUTE=1`) | +1 %, within noise; resets seen |
+| 2026-12-05 | the title's waits for compute only, never for draws (experiment) | 29.4 vs 29.3 fps uncapped |
+| 2026-12-05 | the title's waits without memory access (experiment) | no gain |
+| 2026-12-05 | native ray-tracing walkers (title addresses moved to the card) | GPU faults: their memory is paged, off the card |

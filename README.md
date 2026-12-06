@@ -31,7 +31,7 @@ obtained copies.
 |---|---|
 | **Runs the game** | Yes, as VIctory xmem does, on Linux with an AMD GPU. |
 | **Tuned for Ryzen AI Max (Strix Halo)** | `strix` and `strix-1440` presets, a fix for APUs with a small VRAM carve-out, and measurements of what helps on this hardware: [docs/STRIX-HALO.md](docs/STRIX-HALO.md). |
-| **Console compute code run natively** | Studied, not in the game yet. 2,664 of the title's 2,682 compute programs rewrite mechanically for RDNA 3.5. A patched RADV runs such code, checked on the GPU against a reference. What remains is giving that code the descriptors it expects: [docs/NATIVE-CS.md](docs/NATIVE-CS.md). |
+| **Console compute code run natively** | Experimental (`VICTORY_NATIVE_CS`): 583 of the title's compute programs run as the console's own code, rewritten for RDNA 3.5 and checked against the translation on the GPU, for about +2 % uncapped: [docs/NATIVE-CS.md](docs/NATIVE-CS.md). |
 
 ## Quick start
 
@@ -55,6 +55,7 @@ are in [docs/RUNNING.md](docs/RUNNING.md).
 | [docs/RUNNING.md](docs/RUNNING.md) | Requirements, building, running, configuration, presets, controls, benchmark |
 | [docs/STRIX-HALO.md](docs/STRIX-HALO.md) | Ryzen AI Max: presets, measurements, what mattered |
 | [docs/OVERNIGHT.md](docs/OVERNIGHT.md) | The full tuning log behind those findings, run by run |
+| [docs/LEDGER.md](docs/LEDGER.md) | The goal (only the hardware between the game and the hardware), the overheads left, and every measured improvement |
 | [docs/NATIVE-CS.md](docs/NATIVE-CS.md) | Running the console's compute programs as native RDNA 3.5 code |
 | [docs/SETTINGS.md](docs/SETTINGS.md) | Every setting |
 | [docs/BUILD.md](docs/BUILD.md) | Build details and versions |
