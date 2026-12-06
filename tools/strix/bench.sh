@@ -18,11 +18,6 @@ while [ -e "$root/local/strix/pause" ]; do sleep 5; done
 rm -rf "$out"
 mkdir -p "$out"
 
-# Silent: a null sink the game plays into, so a night run makes no sound.
-if ! wpctl status 2>/dev/null | grep -q 'Victory-Mute'; then
-  pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=victory_mute media.class=Audio/Sink object.linger=true audio.position=[FL FR] node.description=Victory-Mute }' >/dev/null 2>&1
-fi
-export PULSE_SINK=victory_mute
 
 # Nothing of an earlier run may still be there: run.sh refuses to start
 # while a game scope is active.
