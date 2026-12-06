@@ -510,6 +510,12 @@ The title's waits: some 650 to 1,000 barrier groups a frame (500 to 750 also for
 | waiting for compute only, never for draws | 29.4 |
 | the waits kept, no memory access in them | 27.5 |
 
+With `VICTORY_WAIT_DEPS=1`, of some 560 waits a frame that have work on both sides, 212
+stand between work that shares a resource (needed), 48 between work that shares none (free),
+251 have work on a side whose accesses are not followed (162 views not followed, 54 programs
+that read memory by address, 46 draws, 6 root views). As more accesses are followed most turn
+out needed (128 -> 212, free 22 -> 48): perhaps 10 to 20 % of the waits could go.
+
 Waiting for draws costs nothing measurable, nor do the caches. Without the waits the frame is
 some 30 % faster, but the picture is wrong, and wrong culling may change the work too: an upper
 bound, not a promise. What costs is likely the drain of compute work at each wait, between

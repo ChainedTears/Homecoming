@@ -125,6 +125,8 @@ mod watch;
 mod clock;
 #[cfg(feature = "diagnostics")]
 mod probe;
+#[cfg(feature = "diagnostics")]
+mod wait_deps;
 #[cfg(windows)]
 mod records;
 #[cfg(windows)]

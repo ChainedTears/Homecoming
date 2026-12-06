@@ -478,6 +478,8 @@ fn argument_copies(first: &std::sync::Arc<crate::shadow::Shadow>) -> Vec<(u64, I
 /// What one title list has set, and what its host list was last given.
 #[derive(Default)]
 pub(crate) struct State {
+    #[cfg(feature = "diagnostics")]
+    deps: crate::wait_deps::Seg,
     pipeline: usize,
     /// View heap, sampler heap.
     heaps: [usize; 2],
@@ -4427,6 +4429,67 @@ impl State {
         Some(written)
     }
 
+    /// Diagnostics: what a dispatch reads and writes through its tables ([`crate::wait_deps`]);
+    /// why not, where some access cannot be followed.
+    #[cfg(feature = "diagnostics")]
+    fn accesses(
+        &self,
+        p: &HostPipeline,
+    ) -> Result<(Vec<crate::wait_deps::Res>, Vec<crate::wait_deps::Res>), u8> {
+        use crate::descriptor::View;
+        use crate::wait_deps::{Res, why};
+        let stage = p.stages.first().ok_or(why::VIEW)?;
+        let translated = stage.translated();
+        if translated
+            .host
+            .root_srvs
+            .contains(&victory_shader::emit::SLOT_MEMORY)
+        {
+            return Err(why::MEMORY);
+        }
+        if self.roots_ref(true).iter().any(|r| matches!(r, Root::View(_))) {
+            return Err(why::ROOT_VIEW);
+        }
+        let (mut reads, mut writes) = (Vec::new(), Vec::new());
+        for group in &translated.tables.groups {
+            if !group.indexed.is_empty() {
+                return Err(why::INDEXED);
+            }
+            let Some(&Root::Table(table)) = self.roots_ref(true).get(usize::from(group.slot)) else {
+                return Err(why::VIEW);
+            };
+            if self.heap_of(table).is_some_and(|heap| heap.samplers()) {
+                continue;
+            }
+            for u in &group.entries {
+                let at = table + u64::from(u.table_offset_dwords) * 4;
+                let res = match crate::descriptor::view(at) {
+                    Some(View::Shader(r, ..) | View::Unordered(r, ..))
+                        if crate::resource::texture_memory(r as This).is_some() =>
+                    {
+                        Res::Texture(r)
+                    }
+                    Some(View::Shader(r, ..) | View::Unordered(r, ..)) => {
+                        let (data, len) =
+                            crate::resource::buffer_bytes(r as This).ok_or(why::VIEW)?;
+                        Res::Range(data as u64, len)
+                    }
+                    Some(View::Constant(address, size)) => Res::Range(address, u64::from(size)),
+                    None if u.kind == ResourceType::Sampler => continue,
+                    _ => match crate::records::place(at) {
+                        Some((start, len)) => Res::Range(start, len),
+                        None => return Err(why::VIEW),
+                    },
+                };
+                if u.kind == ResourceType::Uav {
+                    writes.push(res);
+                }
+                reads.push(res);
+            }
+        }
+        Ok((reads, writes))
+    }
+
     fn dispatch_now(&mut self, list: &HostList, x: u32, y: u32, z: u32, flags: u32) {
         // It may write the arguments a window holds clamped.
         self.window = None;
@@ -4519,6 +4582,11 @@ impl State {
         let probed = self.probe_before(list, p, [x, y, z]);
         #[cfg(feature = "diagnostics")]
         self.follow(list, true, "before");
+        #[cfg(feature = "diagnostics")]
+        if crate::wait_deps::on() {
+            let accesses = self.accesses(p);
+            self.deps.dispatch(accesses);
+        }
         #[cfg(feature = "diagnostics")]
         let stamp = crate::host::rtstamps::before(&list.list);
         // SAFETY: an open list with everything set.
@@ -5256,6 +5324,10 @@ impl State {
                     }
                     self.drew(list, self.draw_pipeline());
                     DRAWN.fetch_add(1, Ordering::Relaxed);
+                    #[cfg(feature = "diagnostics")]
+                    if crate::wait_deps::on() {
+                        self.deps.draw();
+                    }
                     true
                 }
                 Err(_) => false,
@@ -5509,6 +5581,10 @@ impl State {
             drop(_sample);
             self.drew(list, self.draw_pipeline());
             DRAWN.fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "diagnostics")]
+            if crate::wait_deps::on() {
+                self.deps.draw();
+            }
         }
         if !ran {
             DROPPED.fetch_add(1, Ordering::Relaxed);
@@ -5617,6 +5693,10 @@ impl State {
             drop(_sample);
             self.drew(list, self.draw_pipeline());
             DRAWN.fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "diagnostics")]
+            if crate::wait_deps::on() {
+                self.deps.draw();
+            }
         }
         if !ran {
             DROPPED.fetch_add(1, Ordering::Relaxed);
@@ -5661,6 +5741,10 @@ impl State {
     }
 
     pub(crate) fn synced(&mut self, stages: u8) {
+        #[cfg(feature = "diagnostics")]
+        if stages != 0 && crate::wait_deps::on() {
+            self.deps.wait();
+        }
         if self.batch.as_ref().is_some_and(|b| b.wrote & stages != 0) {
             self.batch = None;
         }
@@ -5948,6 +6032,11 @@ impl State {
         // SAFETY: an open list with everything set; the scratch buffer and
         // host copies are kept alive by the list, and the signature is cached.
         #[cfg(feature = "diagnostics")]
+        if kind == DISPATCH && crate::wait_deps::on() {
+            let accesses = self.accesses(p);
+            self.deps.dispatch(accesses);
+        }
+        #[cfg(feature = "diagnostics")]
         let stamp = if kind == DISPATCH {
             crate::host::rtstamps::before(&list.list)
         } else if kind == MESH {
@@ -6028,6 +6117,10 @@ impl State {
             DISPATCHED.fetch_add(1, Ordering::Relaxed);
         } else {
             DRAWN.fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "diagnostics")]
+            if crate::wait_deps::on() {
+                self.deps.draw();
+            }
         }
         true
     }

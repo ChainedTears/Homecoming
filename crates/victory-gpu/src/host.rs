@@ -3843,6 +3843,8 @@ fn late_line(frames: f64) {
     #[cfg(feature = "diagnostics")]
     rtstamps::line(frames);
     #[cfg(feature = "diagnostics")]
+    crate::wait_deps::line(frames);
+    #[cfg(feature = "diagnostics")]
     tiles::line();
     #[cfg(feature = "diagnostics")]
     log_blame(frames);

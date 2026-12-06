@@ -14,6 +14,7 @@ PROFILE=diag ./build.sh
 | `VICTORY_RT_STAMPS=1` | GPU dispatch timings for comparing runs (diagnostics build) |
 | `VICTORY_RT_STAMPS_TOP=<n>` | How many pipelines the `VICTORY_RT_STAMPS` report lists (12) |
 | `VICTORY_MESH_STAMPS=1` | A timestamp pair around every mesh draw (direct and indirect), summed by pipeline in the same report as `VICTORY_RT_STAMPS` (diagnostics build) |
+| `VICTORY_WAIT_DEPS=1` | Counts the title's waits by what they separate: needed (a resource written on one side is used on the other), free, or unknown, with the reasons (diagnostics build) |
 | `VICTORY_PASS_SAMPLE=1`, `VICTORY_PORT_TIMES=1` | GPU time per frame of a sample of draws, mesh draws and dispatches; of xmem's own barriers, copies and uploads (diagnostics build) |
 | `VICTORY_RECORD`, `VICTORY_RECORD_FRAMES` | Diagnostics capture |
 | `VICTORY_SHADER_OPT=63` or `191` | `63`: default shader optimization passes. `191`: adds the experimental pass |
