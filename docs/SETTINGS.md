@@ -58,6 +58,7 @@ The audio coprocessor's convolutions (reverbs) are not computed. A convolution w
 | Setting | Default | Values | Effect |
 |---|---|---|---|
 | `VICTORY_BVH_BUILDER` | `1` | 0, 1 | Ray tracing; `0` turns it off |
+| `RADV_APU_CARVEOUT` | unset | 1 | On an APU whose BIOS carve-out (its "VRAM") is under 1 GB, the patched RADV puts device-local memory in write-combined system memory (GTT) instead of the carve-out, so the game cannot fill the carve-out the desktop compositor also needs. `1` keeps the stock placement |
 | `VICTORY_BVH_HARDWARE` | unset | 0, 1 | Ray tracing with the card's own node test; `0` runs without it |
 | `VICTORY_BVH_LOOKAHEAD` | `0` | 0, 1 | After serving shader faults, try to show up to four adjacent 4 MiB cells in existing in-place mirrors. Compare page faults, frame times and rendering against `0` |
 | `VICTORY_UNIFORM_GUEST_LOADS` | `0` | 0, 1 | Opt in to uniform descriptor selection for scalar guest loads with a proven dispatch-uniform address |
