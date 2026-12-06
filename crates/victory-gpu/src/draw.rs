@@ -496,6 +496,9 @@ pub(crate) struct State {
     /// the read state for a pipeline that writes neither plane, if
     /// [`tested_depth_reads`].
     depth_now: u32,
+    /// Whether the draw being prepared writes its depth target: a view that
+    /// may write and a pipeline that writes a plane.
+    depth_written: bool,
     /// The title's primitive topology (the host's may differ).
     topology: u32,
     /// What the title set that goes straight onto the host list, kept for
@@ -1889,6 +1892,7 @@ impl State {
             // Its geometry stage would turn each triangle into a rectangle.
             once!("a rectangle pipeline drawn with another topology");
         }
+        self.depth_written = self.depth_state == DEPTH_WRITE && p.writes_depth;
         self.depth_now = if self.depth_state == DEPTH_WRITE && !p.writes_depth && tested_depth_reads() {
             DEPTH_READ
         } else {
@@ -2000,7 +2004,11 @@ impl State {
         }
         if self.depth != 0 {
             // A depth texture shaders also write: what they wrote, first.
-            list.twin_use(self.depth as This, false, true);
+            // A draw whose pipeline writes neither plane leaves the twin as
+            // current as it was (`VICTORY_TWIN_READ_ONLY`; else every bound
+            // depth target counts as written).
+            let writes = !twin_read_only() || self.depth_written;
+            list.twin_use(self.depth as This, false, writes);
             crate::list::ensure_state(list, self.depth as This, state);
         }
         self.settled = (list.epoch(), self.depth, settled_state);
@@ -6691,4 +6699,12 @@ fn builder_burst(nanos: u64) {
     }
     COUNT.fetch_add(1, Ordering::Relaxed);
     NANOS.fetch_add(nanos, Ordering::Relaxed);
+}
+
+/// `VICTORY_TWIN_READ_ONLY=1`: a depth target bound for a draw that writes
+/// neither plane does not count as written for its colour twin, so the twin
+/// is not copied again from it (read once).
+fn twin_read_only() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VICTORY_TWIN_READ_ONLY").is_ok_and(|v| v.trim() == "1"))
 }

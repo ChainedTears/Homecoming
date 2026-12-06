@@ -354,6 +354,8 @@ pub(super) fn record_sized(
     jobs: u64,
     dispatch: Option<(&ID3D12CommandSignature, &ID3D12Resource, u64)>,
 ) {
+    // Its waits and dispatch, timed with xmem's other work (VICTORY_PORT_TIMES).
+    let _port = crate::host::rtstamps::port(|| l, "port: indirect clamp pass");
     // SAFETY: an open list; our root signature and pipeline; live buffers:
     // the sources and the table are read in the common state (promoted).
     unsafe {

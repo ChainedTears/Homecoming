@@ -591,6 +591,8 @@ fn record_clamp(
     // earlier execution's reads of the scratch buffer; nothing else writes it.
     #[cfg(feature = "diagnostics")]
     crate::copystat::add(crate::copystat::C::IndirectBounded, 1);
+    // Its barriers and dispatch, timed with xmem's other work (VICTORY_PORT_TIMES).
+    let _port = crate::host::rtstamps::port(|| l, "port: indirect clamp");
     unsafe {
         match around {
             Around::States(before) => l.ResourceBarrier(&[
