@@ -1,6 +1,6 @@
 //! Foreground PC controls for a title window (`VICTORY_PC_CONTROLS=1`).
 //!
-//! Frame-synchronized RAGE/GTA mouse-to-stick integration:
+//! Frame-synchronized mouse-to-stick integration:
 //! - Raw `WM_INPUT` mouse deltas accumulate continuously across all OS/USB packets
 //!   without being drained or decayed by the 8 ms background GameInput poll thread.
 //! - On each game frame (`IGameInput::GetCurrentReading`), `sample_for_frame()`

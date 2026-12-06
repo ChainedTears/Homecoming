@@ -339,7 +339,7 @@ fn parse_keybinds(spec: &str) -> Vec<(u8, Bind)> {
 static EXTRA_BINDS: LazyLock<Vec<(u8, Bind)>> =
     LazyLock::new(|| parse_keybinds(&std::env::var("VICTORY_KEYBINDS").unwrap_or_default()));
 
-/// GTA V / VI PC-style desktop keyboard mapping (`VICTORY_PC_CONTROLS=1`).
+/// PC-style desktop keyboard mapping (`VICTORY_PC_CONTROLS=1`).
 /// `F` (auto) / `F5` (manual) toggles On-Foot <-> Driving (when driving,
 /// `W`/`S` are pedals and `Space` is handbrake `RB`).
 #[cfg(any(windows, test))]

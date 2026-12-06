@@ -1,4 +1,4 @@
-﻿# Vertex native keys — Full GTA V Enhanced PC layout for GTA VI (100% of all 460 named actions bound).
+﻿# Vertex native keys — the title's full PC-style layout (100% of all 460 named actions bound).
 # Format: KEY = play actions (modal/vehicle first, then on-foot, then fallbacks) | menu actions (pause/settings/map).
 # A copy named by VICTORY_NATIVE_KEYS is re-read within 1 s while playing. Left Alt / Win frees mouse cursor to Windows.
 # Edits here are built in at compile time; without VICTORY_NATIVE_KEYS these defaults are used.
