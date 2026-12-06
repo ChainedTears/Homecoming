@@ -568,6 +568,28 @@ impl HostPipeline {
     /// A host pipeline for vertex and pixel shaders with the graphics
     /// state `g`, or for one compute shader.
     pub(crate) fn new(shaders: &[Arc<Shader>], g: Option<&GraphicsState>) -> Option<HostPipeline> {
+        let made = Self::made(shaders, g)?;
+        // `VICTORY_LOG_SHADER_HASHES=1`: each pipeline's name and the FNV-1 hash of each stage's
+        // DXIL, as vkd3d-proton names a shader (its dumps, its profile), to find the driver's
+        // statistics of a pipeline the stamps name.
+        static LOG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *LOG.get_or_init(|| std::env::var_os("VICTORY_LOG_SHADER_HASHES").is_some_and(|v| v == "1")) {
+            let fnv1 = |bytes: &[u8]| {
+                bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
+                    h.wrapping_mul(0x0000_0100_0000_01b3) ^ u64::from(b)
+                })
+            };
+            let hashes: Vec<String> = made
+                .stages
+                .iter()
+                .map(|s| format!("{:016x}", fnv1(&s.translated().host.dxil)))
+                .collect();
+            tracing::info!(name = %made.name, dxil = %hashes.join(","), "pipeline shader hashes");
+        }
+        Some(made)
+    }
+
+    fn made(shaders: &[Arc<Shader>], g: Option<&GraphicsState>) -> Option<HostPipeline> {
         // For the report when the host device is removed: what this thread
         // has in the library from here on.
         super::library::label(format!("{shaders:?}"));

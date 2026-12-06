@@ -30,7 +30,7 @@ GPU-bound (the GPU busy some 99 % in the world). By xmem's own timestamps, seria
 
 | tax | what is known | status |
 |---|---|---|
-| Shader translation | large translated compute programs run ~26 % slower than the console's own code (half of compute time is in such programs); spills of scalar registers holding descriptor and record lookups | being measured (translator register pressure) |
+| Shader translation | the cost is spilling, not length: translated compute programs that spill over 1,000 scalar registers run a median 28 % slower than the console's own code, the others 2 to 7 % (153 programs), though translations are ~2.7 times longer either way. Such pipelines hold 25 % of compute time and 11 % of mesh and pixel time (`tools/strix/pipeline_stats.py`) | being worked on (translator register pressure) |
 | Memory model | 9.3 GB of title memory is paged, not on the card at the title's addresses; ray-tracing walkers reach it node by node through a directory | open |
 | Work xmem adds | 110 to 170 indirect-argument clamp passes a frame, texture state transitions the console has no need for, the ray-tracing structure builder (~11 % of compute) | open |
 | One host queue | the title's compute and graphics queues run on one host queue | parked once (cross-queue waits); open |
