@@ -26,14 +26,22 @@ gpu=$(lspci 2>/dev/null | sed -nE 's/.*(VGA compatible controller|3D controller)
 cpu=$(sed -nE 's/^model name\s*: //p' /proc/cpuinfo | head -1)
 ram=$(awk '/MemTotal/{printf "%.0f GB", $2/1048576}' /proc/meminfo)
 os=$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-Linux}")
-version=$(git -C "$root" log -1 --format='%h (%cs)' 2>/dev/null)
-git -C "$root" diff --quiet HEAD 2>/dev/null || version="$version, with local changes"
+if [ -f "$root/RELEASE" ]; then
+  # A release: its name and commit (tools/release/package.sh).
+  version="release $(sed -n 's/^version=//p' "$root/RELEASE") ($(sed -n 's/^commit=\(.\{7\}\).*/\1/p' "$root/RELEASE"))"
+else
+  version=$(git -C "$root" log -1 --format='%h (%cs)' 2>/dev/null)
+  git -C "$root" diff --quiet HEAD 2>/dev/null || version="$version, with local changes"
+fi
+native=off
+[ -n "${VICTORY_NATIVE_CS:-}" ] && native="on ($(tr ',' '\n' <<<"$VICTORY_NATIVE_CS" | grep -c .) programs)"
 cat > "$dir/bench_results.txt" <<TXT
 PortWatch Lab report: https://portwatch-vi.xyz/lab/#report
 Copy each answer into the form. Lines marked "you:" are for you to answer.
 
 == What you tested ==
-Build:    VIctory-xmem  (lobomfz/VIctory-xmem in the list)
+Build:    Homecoming  (ChainedTears/Homecoming in the list; nominated in 4lwayz/portwatch-vi#454.
+          Not in the list yet? Do not pick another build: see docs/QUICKSTART.md)
 PC:       you: add it under "My PC" (up to 3), with:
             Graphics card: ${gpu:-see lspci}
             Processor:     ${cpu:-see lscpu}
@@ -77,6 +85,6 @@ Screenshot:   $shot
               you: post it in #evidence on PortWatch's Fluxer; the bot reacts to a 4K image. Right-click your
               message -> Copy message link, and paste that into "Screenshot link".
               The game draws its own 3840x2160 output, so no gamescope was used, whatever the screen's size.
-Notes:        $([ "$rt" = rt ] && echo "RT on" || echo "RT off") benchmark run of VIctory-xmem ${version}: average $(get average) fps, 1% low $(get low_1pct) fps over $(get seconds) s. FSR 4 Quality, 1440p to 4K, no frame generation, intro movies skipped.
+Notes:        $([ "$rt" = rt ] && echo "RT on" || echo "RT off") benchmark run of Homecoming ${version}, native compute $native: average $(get average) fps, 1% low $(get low_1pct) fps over $(get seconds) s. FSR 4 Quality, 1440p to 4K, no frame generation, intro movies skipped.
 TXT
 echo "Benchmark results: $dir/bench_results.txt"
