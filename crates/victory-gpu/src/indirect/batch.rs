@@ -424,8 +424,32 @@ impl Drop for Table {
     }
 }
 
+/// Why the batch before a new one ended (diagnostics): a wait after its
+/// shaders wrote, a copy, another list or the list reset, its table full or
+/// a fifth source, none open.
+#[cfg(feature = "diagnostics")]
+pub(crate) static ENDED: [std::sync::atomic::AtomicU64; 5] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 5];
+#[cfg(feature = "diagnostics")]
+pub(crate) const ENDED_WAIT: usize = 0;
+#[cfg(feature = "diagnostics")]
+pub(crate) const ENDED_COPY: usize = 1;
+#[cfg(feature = "diagnostics")]
+pub(crate) const ENDED_LIST: usize = 2;
+#[cfg(feature = "diagnostics")]
+pub(crate) const ENDED_FULL: usize = 3;
+#[cfg(feature = "diagnostics")]
+pub(crate) const ENDED_NONE: usize = 4;
+
 #[cfg(feature = "diagnostics")]
 pub(crate) fn line(frames: f64) {
+    let ended = ENDED
+        .each_ref()
+        .map(|c| c.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / frames);
+    tracing::info!(
+        "indirect batches opened per frame, by why the one before ended: {:.1} a wait after it wrote, {:.1} a copy, {:.1} another list, {:.1} full or a fifth source, {:.1} none open (a draw or dispatch that may write, with no batch)",
+        ended[ENDED_WAIT], ended[ENDED_COPY], ended[ENDED_LIST], ended[ENDED_FULL], ended[ENDED_NONE]
+    );
     let [batches, groups, meshes] = WORK
         .each_ref()
         .map(|c| c.swap(0, std::sync::atomic::Ordering::Relaxed) as f64 / frames);

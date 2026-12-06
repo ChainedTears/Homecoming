@@ -128,6 +128,7 @@ takes precedence over `VICTORY_WARM_JOBS`.
 | Setting | Default | Values | Effect |
 |---|---|---|---|
 | `VICTORY_ALIAS_CAST` | on | 0 | `0`: R9G9B9E5 views the title places over R32_UINT textures read a copy again instead of the texture itself (about 9 % slower uncapped) |
+| `VICTORY_TWIN_READ_ONLY` | off | 1 | `1`: a depth target bound for a draw that writes neither depth nor stencil leaves its colour twin current (half the copies of depth into the twin; no frame-rate change measured) |
 | `VICTORY_PLACED_COPIED` | unset | 0, 1 | Shares GPU-written mips with compatible placed views, including views made after a copy |
 | `VICTORY_KEEP_GPU_WRITTEN` | unset | 0, 1 | Keeps GPU-written mips through deferred uploads. `VICTORY_PLACED_COPIED=1` enables it unless this is set to `0` |
 | `VICTORY_GLASS_DITHER_OFF` | unset | 0, 1 | Stops blinking stripes on house window glass |

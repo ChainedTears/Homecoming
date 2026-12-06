@@ -527,6 +527,9 @@ pub(crate) struct State {
     /// The records clamped in a batch, if later executions may still read
     /// them ([`batches`]).
     batch: Option<Batch>,
+    /// Why the last batch ended (diagnostics; `crate::indirect::batch::ENDED`).
+    #[cfg(feature = "diagnostics")]
+    batch_ended: usize,
     /// The user data bound last, of the last stage that has some (for the
     /// report of a removed device, `crate::host::indirects`).
     #[cfg(feature = "diagnostics")]
@@ -5745,6 +5748,10 @@ impl State {
     /// A buffer was copied to: what was clamped of it ahead is clamped anew.
     pub(crate) fn copied(&mut self) {
         self.window = None;
+        #[cfg(feature = "diagnostics")]
+        if self.batch.is_some() {
+            self.batch_ended = crate::indirect::batch::ENDED_COPY;
+        }
         self.batch = None;
     }
 
@@ -5754,6 +5761,10 @@ impl State {
             self.deps.wait();
         }
         if self.batch.as_ref().is_some_and(|b| b.wrote & stages != 0) {
+            #[cfg(feature = "diagnostics")]
+            {
+                self.batch_ended = crate::indirect::batch::ENDED_WAIT;
+            }
             self.batch = None;
         }
     }
@@ -5771,6 +5782,10 @@ impl State {
         const BATCH_USE: usize = usize::MAX - 0x78;
         // Another host list, or this one after its reset ([`windows`]).
         if list.first_use(BATCH_USE) {
+            #[cfg(feature = "diagnostics")]
+            {
+                self.batch_ended = crate::indirect::batch::ENDED_LIST;
+            }
             self.batch = None;
         }
         let (id, offset) = (args.source(), args.offset(arguments));
@@ -5778,6 +5793,15 @@ impl State {
             && let Some(at) = b.table.place(id, offset, kind)
         {
             return Some((b.scratch.clone(), at));
+        }
+        #[cfg(feature = "diagnostics")]
+        {
+            if self.batch.is_some() {
+                self.batch_ended = crate::indirect::batch::ENDED_FULL;
+            }
+            crate::indirect::batch::ENDED[self.batch_ended]
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.batch_ended = crate::indirect::batch::ENDED_NONE;
         }
         self.batch = None;
         let (mut table, scratch) =
