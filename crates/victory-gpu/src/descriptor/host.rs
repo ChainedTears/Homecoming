@@ -4696,6 +4696,11 @@ fn fits(texture: &ID3D12Resource, mut format: Option<&mut DXGI_FORMAT>, unordere
         }
         return true;
     }
+    // R9G9B9E5 over an R32_UINT texture made castable to it
+    // (`crate::resource::cast_source`): the view's own format.
+    if (view, own) == (67, 42) && crate::resource::shared_exp_castable(texture) {
+        return true;
+    }
     if family(view) != family(own) {
         once!(view, own, "view format of another family");
         return false;
@@ -5383,6 +5388,14 @@ pub(crate) fn placed_texture(view: &View) -> Option<PlacedView> {
     } else {
         crate::resource::first_mip(desc)
     };
+    // A view in another format over a texture the host writes, made castable
+    // to it: a view of that texture (`crate::resource::cast_source`).
+    if let Some(source) = crate::resource::cast_source(texture.this()) {
+        return Some(PlacedView {
+            view: View::Shader(source as usize, desc[..10].try_into().ok()),
+            _lease: texture,
+        });
+    }
     crate::resource::want_level(texture.this(), first);
     Some(PlacedView {
         view: View::Shader(texture.this() as usize, desc[..10].try_into().ok()),

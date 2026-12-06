@@ -3334,6 +3334,10 @@ fn host_texture_in(
                 &mut texture,
             )
         }
+    } else if let Some(made) =
+        shared_exp_castable_made(&host.device, &d, &heap, clear_value.as_ref(), &mut texture)
+    {
+        made
     } else {
         // SAFETY: the description has the host layout (checked size, same
         // fields); the out pointer is ours.
@@ -3373,6 +3377,155 @@ fn host_texture_in(
         });
     }
     texture
+}
+
+/// `VICTORY_ALIAS_CAST=1`: the title's R32_UINT textures that shaders write
+/// are made castable to R9G9B9E5_SHAREDEXP, and a view the title places over
+/// one in that format ([`alias_of`]) is a view of the texture itself: no copy
+/// into a texture of the view's own before each read (`crate::texture::alias`,
+/// some 74 copies and 0.3 ms of the card's time a frame), and the view reads
+/// what the shaders wrote as the console's does.
+#[cfg(windows)]
+pub(crate) fn alias_cast() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VICTORY_ALIAS_CAST").is_ok_and(|v| v.trim() == "1"))
+}
+
+/// With [`alias_cast`]: for `placed`, a texture made for an R9G9B9E5 view the
+/// title placed over an R32_UINT texture the host writes ([`alias_of`]), that
+/// texture, if its host copy was made castable: views of `placed` are made
+/// of it instead.
+#[cfg(windows)]
+pub(crate) fn cast_source(placed: This) -> Option<This> {
+    if !alias_cast() || placed.is_null() || pc_format(resource(placed).desc.format) != SHARED_EXP {
+        return None;
+    }
+    let source = alias_of(placed)?;
+    // Made now if it is not yet: the title's shaders write it anyway, and a
+    // view made of the placed texture meanwhile would keep the copy.
+    let made = host_copy(source);
+    let castable = made.as_ref().is_some_and(|m| shared_exp_castable(&m.texture));
+    static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 8 {
+        let d = resource(source).desc;
+        tracing::info!(
+            made = made.is_some(),
+            castable,
+            format = d.format,
+            flags = d.flags,
+            width = d.width,
+            "an R9G9B9E5 view over an R32_UINT texture"
+        );
+    }
+    castable.then_some(source)
+}
+
+/// Marks a texture made castable to R9G9B9E5_SHAREDEXP (private data).
+#[cfg(windows)]
+const SHARED_EXP_CASTABLE: windows::core::GUID =
+    windows::core::GUID::from_u128(0x5e9b_9e50_7a1c_4c3e_9d1a_4f0b_c0a5_7c01);
+
+/// R32_UINT, and the format the title reads it as.
+#[cfg(windows)]
+const R32_UINT: u32 = 42;
+#[cfg(windows)]
+const SHARED_EXP: u32 = 67;
+
+/// Whether `texture` was made castable to R9G9B9E5_SHAREDEXP.
+#[cfg(windows)]
+pub(crate) fn shared_exp_castable(texture: &windows::Win32::Graphics::Direct3D12::ID3D12Resource) -> bool {
+    let mut size = 1u32;
+    let mut mark = 0u8;
+    // SAFETY: a live resource; the out pointers are ours (one byte).
+    unsafe { texture.GetPrivateData(&SHARED_EXP_CASTABLE, &mut size, Some((&raw mut mark).cast())) }.is_ok()
+        && mark == 1
+}
+
+/// Makes the committed texture `d` castable to R9G9B9E5_SHAREDEXP if it is a
+/// shader-written R32_UINT one and [`alias_cast`] is on; `None` if it is not
+/// such a texture or the host has no castable formats (then it is made as
+/// any other).
+#[cfg(windows)]
+fn shared_exp_castable_made(
+    device: &windows::Win32::Graphics::Direct3D12::ID3D12Device,
+    d: &ResourceDesc,
+    heap: &windows::Win32::Graphics::Direct3D12::D3D12_HEAP_PROPERTIES,
+    clear: Option<&[u32; 5]>,
+    texture: &mut Option<windows::Win32::Graphics::Direct3D12::ID3D12Resource>,
+) -> Option<windows::core::Result<()>> {
+    use windows::Win32::Graphics::Direct3D12::*;
+    use windows::Win32::Graphics::Dxgi::Common::*;
+    use windows::core::Interface;
+    const UNORDERED: u32 = 4;
+    if !alias_cast()
+        || d.format != R32_UINT
+        || d.flags & UNORDERED == 0
+        || d.sample_count > 1
+        || d.dimension == BUFFER
+    {
+        return None;
+    }
+    let Ok(device10) = device.cast::<ID3D12Device10>() else {
+        static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            tracing::warn!("no castable R32_UINT texture: the host device has no ID3D12Device10");
+        }
+        return None;
+    };
+    let desc1 = D3D12_RESOURCE_DESC1 {
+        Dimension: D3D12_RESOURCE_DIMENSION(d.dimension as i32),
+        Alignment: d.alignment,
+        Width: d.width,
+        Height: d.height,
+        DepthOrArraySize: d.depth_or_array_size,
+        MipLevels: d.mip_levels,
+        Format: DXGI_FORMAT(d.format as i32),
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: d.sample_count.max(1),
+            Quality: d.sample_quality,
+        },
+        Layout: D3D12_TEXTURE_LAYOUT(d.layout as i32),
+        Flags: D3D12_RESOURCE_FLAGS(d.flags as i32),
+        SamplerFeedbackMipRegion: D3D12_MIP_REGION::default(),
+    };
+    let castable = [DXGI_FORMAT(SHARED_EXP as i32)];
+    // SAFETY: the description is the host one above; the clear value has
+    // the layout of D3D12_CLEAR_VALUE (format, then color or depth and
+    // stencil); the out pointer is ours.
+    let made = unsafe {
+        device10.CreateCommittedResource3(
+            heap,
+            crate::host::not_resident(),
+            &desc1,
+            // A shader-written texture's state starts as common; moves from
+            // the tracked state follow as for any other.
+            D3D12_BARRIER_LAYOUT_COMMON,
+            clear.map(|v| std::ptr::from_ref(v).cast()),
+            None::<&ID3D12ProtectedResourceSession>,
+            Some(&castable),
+            texture,
+        )
+    };
+    match (&made, texture.as_ref()) {
+        (Ok(()), Some(t)) => {
+            let mark = 1u8;
+            // SAFETY: a live resource; one byte of ours.
+            let _ = unsafe { t.SetPrivateData(&SHARED_EXP_CASTABLE, 1, Some((&raw const mark).cast())) };
+            static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            if MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 8 {
+                tracing::info!(width = d.width, height = d.height, marked = shared_exp_castable(t), "an R32_UINT texture made castable to R9G9B9E5");
+            }
+            Some(made)
+        }
+        _ => {
+            static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tracing::warn!(?made, "no castable R32_UINT texture: made as before");
+            }
+            *texture = None;
+            None
+        }
+    }
 }
 
 /// A texture's console memory and description; `None` for buffers.

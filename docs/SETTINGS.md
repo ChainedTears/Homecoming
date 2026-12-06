@@ -131,6 +131,7 @@ takes precedence over `VICTORY_WARM_JOBS`.
 
 | Setting | Default | Values | Effect |
 |---|---|---|---|
+| `VICTORY_ALIAS_CAST` | unset | 1 | R32_UINT textures that shaders write are made castable to R9G9B9E5_SHAREDEXP, and R9G9B9E5 views the title places over them read the texture itself instead of a copy made before each read |
 | `VICTORY_PLACED_COPIED` | unset | 0, 1 | Shares GPU-written mips with compatible placed views, including views made after a copy |
 | `VICTORY_KEEP_GPU_WRITTEN` | unset | 0, 1 | Keeps GPU-written mips through deferred uploads. `VICTORY_PLACED_COPIED=1` enables it unless this is set to `0` |
 | `VICTORY_GLASS_DITHER_OFF` | unset | 0, 1 | Stops blinking stripes on house window glass |
