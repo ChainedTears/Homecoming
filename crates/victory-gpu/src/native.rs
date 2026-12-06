@@ -748,16 +748,24 @@ fn compare(kept: Vec<Kept>, what: Vec<String>, name: String, frame: u64, native_
                 continue;
             };
             let (mut n, mut first, mut far_here) = (0u64, None, 0u64);
+            // Far words that are both zeros of either sign, or both NaNs (as 32-bit floats).
+            let (mut far_zero, mut far_nan) = (0u64, 0u64);
             let mut pairs = Vec::new();
             for (i, (p, q)) in x.chunks_exact(4).zip(y.chunks_exact(4)).enumerate() {
                 if p != q {
                     n += 1;
                     first.get_or_insert(i * 4);
-                    if !near(
+                    let (u, v) = (
                         u32::from_le_bytes(p.try_into().expect("4")),
                         u32::from_le_bytes(q.try_into().expect("4")),
-                    ) {
+                    );
+                    if !near(u, v) {
                         far_here += 1;
+                        if (u | v) & 0x7FFF_FFFF == 0 {
+                            far_zero += 1;
+                        } else if f32::from_bits(u).is_nan() && f32::from_bits(v).is_nan() {
+                            far_nan += 1;
+                        }
                     }
                     if pairs.len() < 6 && (pairs.is_empty() || i % 4099 == 0) {
                         pairs.push(format!(
@@ -782,7 +790,7 @@ fn compare(kept: Vec<Kept>, what: Vec<String>, name: String, frame: u64, native_
             use std::fmt::Write;
             let _ = write!(
                 text,
-                "; {what}: {n} ({far_here} far) of {}{} {}",
+                "; {what}: {n} ({far_here} far, {far_zero} of them +0/-0, {far_nan} NaN/NaN) of {}{} {}",
                 k.bytes / 4,
                 first.map_or(String::new(), |f| format!(" from {f:#x}")),
                 pairs.join(" ")
