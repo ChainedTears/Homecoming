@@ -30,7 +30,7 @@ GPU-bound (the GPU busy some 99 % in the world). By xmem's own timestamps, seria
 
 | tax | what is known | status |
 |---|---|---|
-| Shader translation | the cost is spilling, not length: translated compute programs that spill over 1,000 scalar registers run a median 28 % slower than the console's own code, the others 2 to 7 % (153 programs), though translations are ~2.7 times longer either way. Such pipelines hold 25 % of compute time and 11 % of mesh and pixel time (`tools/strix/pipeline_stats.py`) | being worked on (translator register pressure) |
+| Shader translation | the cost is spilling, not length (the three compute programs that spill most are among the 583 that can run natively, so `VICTORY_NATIVE_CS` already removes their share): translated compute programs that spill over 1,000 scalar registers run a median 28 % slower than the console's own code, the others 2 to 7 % (153 programs), though translations are ~2.7 times longer either way. Such pipelines hold 25 % of compute time and 11 % of mesh and pixel time (`tools/strix/pipeline_stats.py`) | being worked on (translator register pressure) |
 | Memory model | 9.3 GB of title memory is paged, not on the card at the title's addresses; ray-tracing walkers reach it node by node through a directory | open |
 | Work xmem adds | 110 to 170 indirect-argument clamp passes a frame, texture state transitions the console has no need for, the ray-tracing structure builder (~11 % of compute) | open |
 | One host queue | the title's compute and graphics queues run on one host queue | parked once (cross-queue waits); open |
@@ -57,3 +57,4 @@ Every measured gain, newest last. Uncapped means `VICTORY_FRAME_INTERVAL_MS=0`.
 | 2026-12-05 | the title's waits for compute only, never for draws (experiment) | 29.4 vs 29.3 fps uncapped |
 | 2026-12-05 | the title's waits without memory access (experiment) | no gain |
 | 2026-12-05 | native ray-tracing walkers (title addresses moved to the card) | GPU faults: their memory is paged, off the card |
+| 2026-12-05 | driver: reload read-only scalar descriptor loads in the blocks that use them instead of keeping them live (`RADV_REMAT_SMEM`, local RADV experiment) | spilled SGPRs -0.1 % over 13,181 shaders (3.97 M -> 3.97 M), the top pipelines unchanged: the spilled values are mostly not those loads; not pursued |
