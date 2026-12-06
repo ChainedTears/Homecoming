@@ -558,16 +558,17 @@ or 22 from the distribution (`llvm-21`, `llvm-22` on Debian 13). LLVM 19 cannot 
 RDNA 2 code. LLVM 21 and 22 put `s0` where ROCm's LLVM puts an inline 0 in the source fields a
 VOP3 or VOP3P instruction does not read; the hardware ignores those fields and the check reads
 both as the same. Measured on the reference PC, from scratch: the census matches the one the
-programs were made from byte for byte, and all 578 programs pass the check with ROCm's LLVM and
-with LLVM 22 (189 s in all).
+programs were made from byte for byte, and all 583 programs pass the check with ROCm's LLVM and
+with LLVM 22 (about 140 to 190 s in all).
 
-Frame rate with them (current main, alias copies gone; 3 alternating pairs of 3-minute
+Frame rate with 578 of them (current main, alias copies gone; 3 alternating pairs of 3-minute
 uncapped runs of the cutscene benchmark): translated 31.6 / 30.6 / 30.9 fps, native 32.0 / 31.9 /
 32.5, **+3.5 %**, 1 % lows and median frames better in every pair.
 
-578, not 583: five programs were qualified as an earlier version of the rewriter made them
-(`all2`); the rewriter now makes them otherwise (80 bytes more in `29be03ccaa4e353a`), and those
-new versions were never checked in the game. They are left out until they are.
+Five programs were first qualified as an earlier version of the rewriter made them (`all2`); the
+rewriter now makes them otherwise (80 bytes more in `29be03ccaa4e353a`). Checked again in the game
+as made now (`VICTORY_NATIVE_CHECK=2`, run chk5-2): every word they wrote is the translation's, so
+the list holds all 583 again.
 
 ## Next step
 

@@ -1,7 +1,7 @@
 # Homecoming
 
 **Homecoming runs part of the console's own GPU code natively, on Linux with an AMD GPU:**
-578 of the title's 2,682 compute programs run as the console's own RDNA 2 code, rewritten
+583 of the title's 2,682 compute programs run as the console's own RDNA 2 code, rewritten
 for RDNA 3.5, instead of being translated. As far as we know it is the only build that does
 this. The programs are made on your PC from your own game files with one command
 (`tools/native/make-programs.sh`, offered by `install.sh`); the native path is optional and
@@ -32,7 +32,7 @@ Measured on the Radeon 8060S (cutscene benchmark, Series X profile, ray tracing 
 below):
 
 - 26.8 to 27.0 fps average with the title's own 30 fps cap; 31.0 fps uncapped (2026-12-06).
-- Uncapped, with the 578 compute programs native: 32.1 fps, +3.5 % (3 alternating pairs).
+- Uncapped, with 578 of the compute programs native: 32.1 fps, +3.5 % (3 alternating pairs).
 - `strix` preset (Series S profile): about 37.7 fps, measured before the cap was kept.
 
 ## How it works
@@ -84,7 +84,7 @@ obtained copies.
 |---|---|
 | **Runs the game** | Yes, as VIctory xmem does, on Linux with an AMD GPU. |
 | **Tuned for Ryzen AI Max (Strix Halo)** | `strix` and `strix-1440` presets, a fix for APUs with a small VRAM carve-out, and measurements of what helps on this hardware: [docs/STRIX-HALO.md](docs/STRIX-HALO.md). |
-| **Console compute code run natively** | Optional, recommended on RDNA 3.5 (`VICTORY_NATIVE_CS_DIR`): 578 of the title's compute programs run as the console's own code, rewritten for RDNA 3.5 from your game files and checked against the translation on the GPU, +3.5 % uncapped: [docs/NATIVE-CS.md](docs/NATIVE-CS.md). |
+| **Console compute code run natively** | Optional, recommended on RDNA 3.5 (`VICTORY_NATIVE_CS_DIR`): 583 of the title's compute programs run as the console's own code, rewritten for RDNA 3.5 from your game files and checked against the translation on the GPU, +3.5 % uncapped: [docs/NATIVE-CS.md](docs/NATIVE-CS.md). |
 
 ## Performance on Ryzen AI Max+ 395 (Radeon 8060S)
 
