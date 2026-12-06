@@ -3191,8 +3191,23 @@ pub(crate) fn cast_source(placed: This) -> Option<This> {
         return None;
     }
     let source = alias_of(placed)?;
-    let made = made_copy(source)?;
-    shared_exp_castable(&made.texture).then_some(source)
+    // Made now if it is not yet: the title's shaders write it anyway, and a
+    // view made of the placed texture meanwhile would keep the copy.
+    let made = host_copy(source);
+    let castable = made.as_ref().is_some_and(|m| shared_exp_castable(&m.texture));
+    static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 8 {
+        let d = resource(source).desc;
+        tracing::info!(
+            made = made.is_some(),
+            castable,
+            format = d.format,
+            flags = d.flags,
+            width = d.width,
+            "an R9G9B9E5 view over an R32_UINT texture"
+        );
+    }
+    castable.then_some(source)
 }
 
 /// Marks a texture made castable to R9G9B9E5_SHAREDEXP (private data).
@@ -3240,7 +3255,13 @@ fn shared_exp_castable_made(
     {
         return None;
     }
-    let device10 = device.cast::<ID3D12Device10>().ok()?;
+    let Ok(device10) = device.cast::<ID3D12Device10>() else {
+        static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            tracing::warn!("no castable R32_UINT texture: the host device has no ID3D12Device10");
+        }
+        return None;
+    };
     let desc1 = D3D12_RESOURCE_DESC1 {
         Dimension: D3D12_RESOURCE_DIMENSION(d.dimension as i32),
         Alignment: d.alignment,
@@ -3280,6 +3301,10 @@ fn shared_exp_castable_made(
             let mark = 1u8;
             // SAFETY: a live resource; one byte of ours.
             let _ = unsafe { t.SetPrivateData(&SHARED_EXP_CASTABLE, 1, Some((&raw const mark).cast())) };
+            static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            if MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 8 {
+                tracing::info!(width = d.width, height = d.height, marked = shared_exp_castable(t), "an R32_UINT texture made castable to R9G9B9E5");
+            }
             Some(made)
         }
         _ => {
