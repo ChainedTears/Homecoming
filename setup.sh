@@ -77,8 +77,29 @@ source_of() {
   echo "$stamp" > "$dir/.git/um-stamp"
 }
 
+# Tools a release needs: it comes built, so only the downloads and the
+# prefix are made here (see install.sh).
+step_runtime_tools() {
+  local missing=() t
+  for t in curl unzip tar xz sha256sum systemd-run unshare; do
+    command -v "$t" >/dev/null || missing+=("$t")
+  done
+  if [ -z "${PROTON_DIR:-}" ]; then
+    command -v wine >/dev/null || missing+=("Proton (or wine)")
+  fi
+  if (( ${#missing[@]} )); then echo "install first: ${missing[*]}"; exit 1; fi
+}
+
 step_tools() {
-  local missing=() pc=() need_mesa_deps=0 step rustup_init=0
+  local missing=() pc=() need_mesa_deps=0 need_build=0 step rustup_init=0
+  for step in "$@"; do
+    case "$step" in sdk|mesa|vkd3d|wine|victory|proton-wineserver) need_build=1;; esac
+  done
+  if (( ! need_build )); then step_runtime_tools; return; fi
+  if [ -f "$root/RELEASE" ]; then
+    echo "this is a release of Homecoming: it comes built, and building needs the source (git clone https://github.com/ChainedTears/Homecoming)"
+    exit 1
+  fi
   if ! command -v rustup >/dev/null; then
     if command -v rustup-init >/dev/null; then
       rustup_init=1
@@ -172,6 +193,11 @@ step_vkd3d() {
 }
 
 install_vkd3d() {
+  # A release carries the patched DLLs built and stripped (tools/release/package.sh).
+  if [ ! -f "$deps/vkd3d/build/libs/d3d12core/d3d12core.dll" ] && [ -f "$deps/vkd3d-bin/d3d12core.dll" ]; then
+    install -m 644 "$deps/vkd3d-bin/d3d12.dll" "$deps/vkd3d-bin/d3d12core.dll" "$sys/"
+    return
+  fi
   x86_64-w64-mingw32-strip -o "$sys/d3d12.dll" "$deps/vkd3d/build/libs/d3d12/d3d12.dll"
   x86_64-w64-mingw32-strip -o "$sys/d3d12core.dll" "$deps/vkd3d/build/libs/d3d12core/d3d12core.dll"
 }
@@ -308,7 +334,9 @@ step_fsr4() {
 
 mkdir -p "$deps"
 export PATH=$deps/venv/bin:$PATH
-if (( $# == 0 )); then set -- sdk dlls mesa vkd3d wine prefix victory; fi
+if (( $# == 0 )); then
+  if [ -f "$root/RELEASE" ]; then set -- dlls prefix; else set -- sdk dlls mesa vkd3d wine prefix victory; fi
+fi
 step_tools "$@"
 for step in "$@"; do
   case "$step" in
