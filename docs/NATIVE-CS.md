@@ -493,6 +493,29 @@ What the remaining differences are:
   view (key 6/1, slot 7, empty in the host heap when recorded): the translation's stores through
   it are dropped too. The difference is elsewhere.
 
+### Where the frame goes (2026-12-05, evening)
+
+With a timestamp pair around every mesh draw too (`VICTORY_MESH_STAMPS=1`), mesh draws take
+15.3 ms a frame (serialized) in some 2,200 executions, the top 50 pipelines 75 % of it. In the
+slowest seconds of the benchmark mesh time is 3.5 times that of the fastest, compute 1.25 times:
+the dips are dense geometry.
+
+The title's waits: some 650 to 1,000 barrier groups a frame (500 to 750 also for draws) and
+110 to 170 clamp passes. Experiments, uncapped, not kept in the code:
+
+| title's barrier groups | avg fps |
+|---|---|
+| as now | 29.3 (four runs) |
+| not recorded at all | 38.7, picture broken |
+| waiting for compute only, never for draws | 29.4 |
+| the waits kept, no memory access in them | 27.5 |
+
+Waiting for draws costs nothing measurable, nor do the caches. Without the waits the frame is
+some 30 % faster, but the picture is wrong, and wrong culling may change the work too: an upper
+bound, not a promise. What costs is likely the drain of compute work at each wait, between
+thousands of small dispatches. Skipping a wait safely needs to know that nothing the dispatches
+before it write is read by those after it.
+
 ## Next step
 
 Run `34fb51b8a0312e82` natively in the game behind a switch, with:
