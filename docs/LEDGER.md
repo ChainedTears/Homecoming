@@ -35,7 +35,8 @@ GPU-bound (the GPU busy some 99 % in the world). By xmem's own timestamps, seria
 | Work xmem adds | 110 to 170 indirect-argument clamp passes a frame, texture state transitions the console has no need for, the ray-tracing structure builder (~11 % of compute) | open |
 | One host queue | the title's compute and graphics queues run on one host queue | parked once (cross-queue waits); open |
 | CPU preparation | ~4 ms a frame on the submitting thread | open (not the limit today) |
-| First-use pipelines | compiled during play: the main cause of stutter in play | open |
+| First-use pipelines | compiled during play: a cause of stutter in new places. Not in the benchmark: 5,518 of 5,538 host pipelines are made before its timing starts (earlier runs' pipelines are made at load), 20 during it | open for play |
+| Scene cuts | the benchmark's long frames come at the same moments in every run (13, 21, 25, 37.5, 51 s, and the dense shot at 95 to 105 s): content, not compiles or uploads (CPU preparation < 4 ms, uploads < 1 ms a frame). At cuts the title's ray-tracing structure builder runs 2 to 5 times its usual 3 to 7 ms a frame (32 ms a frame over the first second, 820 instead of ~250 dispatches); in the dense shot mesh draws take 3.5 times their fastest. The builder reads title memory by address, so it stays translated | measured |
 | The title's waits | ~560 a frame with work on both sides; most separate real dependencies (`VICTORY_WAIT_DEPS=1`): perhaps 10 to 20 % could go | measured |
 
 ## Improvements
