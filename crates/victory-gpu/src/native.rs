@@ -438,6 +438,14 @@ fn near(a: u32, b: u32) -> bool {
         || step(a, b, &[(0, 8), (8, 8), (16, 8), (24, 8)], 1)
 }
 
+/// Whether `a` and `b` are normal 32-bit floats of the same sign at most
+/// `ulps` apart. A measure for the check's log only: what [`near`] calls far
+/// stays far.
+fn near_float(a: u32, b: u32, ulps: u32) -> bool {
+    let normal = |x: u32| matches!(x >> 23 & 0xFF, 1..=254);
+    normal(a) && normal(b) && (a ^ b) >> 31 == 0 && a.abs_diff(b) <= ulps
+}
+
 /// A place a check copies: before the dispatch, after each run (read back).
 struct Kept {
     saved: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
@@ -730,6 +738,11 @@ fn compare(kept: Vec<Kept>, what: Vec<String>, name: String, frame: u64, native_
     {
         let mut text = String::new();
         let (mut words, mut differ, mut worst, mut far) = (0u64, 0u64, 0f32, 0u64);
+        // Far words that are also more than 16 ULP apart as floats ([`near_float`]).
+        let mut far16 = 0u64;
+        // Far words in places whose words are not the other side's in
+        // another order (an append, whose order the waves' timing decides).
+        let mut far_unordered = 0u64;
         for (k, what) in kept.iter().zip(&what) {
             let read = |r: &ID3D12Resource| -> Option<Vec<u8>> {
                 usize::try_from(k.bytes).ok().filter(|&b| b <= 1 << 32)?;
@@ -761,6 +774,9 @@ fn compare(kept: Vec<Kept>, what: Vec<String>, name: String, frame: u64, native_
                     );
                     if !near(u, v) {
                         far_here += 1;
+                        if !near_float(u, v, 16) {
+                            far16 += 1;
+                        }
                         if (u | v) & 0x7FFF_FFFF == 0 {
                             far_zero += 1;
                         } else if f32::from_bits(u).is_nan() && f32::from_bits(v).is_nan() {
@@ -787,10 +803,25 @@ fn compare(kept: Vec<Kept>, what: Vec<String>, name: String, frame: u64, native_
             words += k.bytes / 4;
             differ += n;
             far += far_here;
+            let reordered = far_here > 0 && {
+                let sorted = |d: &[u8]| {
+                    let mut w: Vec<u32> = d
+                        .chunks_exact(4)
+                        .map(|c| u32::from_le_bytes(c.try_into().expect("4")))
+                        .collect();
+                    w.sort_unstable();
+                    w
+                };
+                sorted(&x) == sorted(&y)
+            };
+            if !reordered {
+                far_unordered += far_here;
+            }
             use std::fmt::Write;
             let _ = write!(
                 text,
-                "; {what}: {n} ({far_here} far, {far_zero} of them +0/-0, {far_nan} NaN/NaN) of {}{} {}",
+                "; {what}: {n} ({far_here} far, {far_zero} of them +0/-0, {far_nan} NaN/NaN{}) of {}{} {}",
+                if reordered { ", the same words in another order" } else { "" },
                 k.bytes / 4,
                 first.map_or(String::new(), |f| format!(" from {f:#x}")),
                 pairs.join(" ")
@@ -806,6 +837,8 @@ fn compare(kept: Vec<Kept>, what: Vec<String>, name: String, frame: u64, native_
             differ,
             far,
             worst_relative = worst,
+            far16,
+            far_unordered,
             places = %text,
             "native compute: check, translated against native"
         );
