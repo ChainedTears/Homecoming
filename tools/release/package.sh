@@ -7,6 +7,8 @@
 # packed, and at the end the archive's own listing is checked against them
 # and against the patterns of game-derived files. The rewritten compute
 # programs of VICTORY_NATIVE_CS are the title's code: they are never packed.
+# What makes them is: tools/native/make-programs.sh, its scripts and the
+# census program, which each user runs on their own game files.
 #
 # usage: tools/release/package.sh [--dry-run] [--version NAME] [--out DIR]
 #
@@ -18,6 +20,9 @@
 #   BUILD_ROOT=DIR      the checkout whose deps/ and target/ hold the build
 #                       (default: this checkout)
 #   EXE=FILE            victory.exe (default: the release build under BUILD_ROOT)
+#   MESA_INST=DIR       the installed driver (default: BUILD_ROOT/deps/mesa-inst);
+#                       tools/release/build-mesa.sh stages one built for /usr,
+#                       which names no home folder
 #   ALLOW_HOME_PATHS=1  pack even though built files name your home folder.
 #                       Rust and Mesa keep their build paths in the binaries;
 #                       to leave them out, build with
@@ -55,7 +60,8 @@ SOURCE_PATTERNS=(
   README.md CREDITS.md LICENSE .victory-root
   install.sh setup.sh env.sh run.sh run.conf.default
   'presets/*.conf'
-  config/native-compute.txt
+  config/native-compute.txt config/native-cs-qualified.txt
+  tools/native/make-programs.sh tools/native/resolve.py tools/native/rdna3.py tools/native/verify.py
   tools/play-wine.sh tools/mute.sh tools/bench-results.sh tools/session-fps.sh tools/backup-saves.sh
   'docs/*.md'
   'patches/*.patch'
@@ -63,7 +69,7 @@ SOURCE_PATTERNS=(
 
 # --- Allowlist 2: built files: source under BUILD_ROOT -> path in the release --
 exe=${EXE:-$build/target/x86_64-pc-windows-msvc/release/victory.exe}
-mesa=$build/deps/mesa-inst
+mesa=${MESA_INST:-$build/deps/mesa-inst}
 vkd3d=$build/deps/vkd3d
 BUILT=(
   "$exe|target/x86_64-pc-windows-msvc/release/victory.exe"
@@ -73,6 +79,9 @@ BUILT=(
   "$mesa/share/drirc.d/01-radv-performance.conf|deps/mesa-inst/share/drirc.d/01-radv-performance.conf"
   "$vkd3d/build/libs/d3d12/d3d12.dll|deps/vkd3d-bin/d3d12.dll"
   "$vkd3d/build/libs/d3d12core/d3d12core.dll|deps/vkd3d-bin/d3d12core.dll"
+  # The census make-programs.sh runs (built for Linux:
+  # RUSTFLAGS="--remap-path-prefix=$HOME=/build" cargo build --release -p victory-shader --example native_cs_census).
+  "$build/target/release/examples/native_cs_census|tools/native/bin/native-cs-census"
 )
 # Licences of what is built in, from the upstream sources the build used.
 LICENCES=(
@@ -95,7 +104,9 @@ GENERATED=(
 )
 
 # --- Never in a release, whatever the lists above say -------------------------
-# Checked against every path of the final listing.
+# Checked against every path of the final listing. The tools that make the
+# native programs (NATIVE_TOOLS) are the one exception to "native".
+NATIVE_TOOLS=' tools/native/make-programs.sh tools/native/resolve.py tools/native/rdna3.py tools/native/verify.py tools/native/bin/native-cs-census '
 FORBIDDEN_RE='(^|/)(local|cache|caches|saves|saves-backup|prefix|dump|dumps|game|games|benchmark|captures?|screenshots?|native|mesa-cache|vkd3d-cache)(/|$)|\.(rpf|xvd|xvc|msixvc|bin|meta|tsv|png|jpe?g|bmp|webp|mp4|mkv|bk2|bik|log|dds|dxbc|dxil|spv|cso|pdb|zip|7z|rar|cab|tar|gz|xz|sav)$|game_scarlett|vkd3d-proton\.cache'
 
 files=()     # release path
@@ -176,6 +187,7 @@ fi
 check_paths() {
   local bad=0 p
   for p in "$@"; do
+    if [[ $NATIVE_TOOLS == *" $p "* ]]; then continue; fi
     if [[ $p =~ $FORBIDDEN_RE ]]; then echo "FORBIDDEN: $p"; bad=1; fi
     case $p in
       *.exe) [ "$p" = target/x86_64-pc-windows-msvc/release/victory.exe ] || { echo "FORBIDDEN executable: $p"; bad=1; };;
@@ -246,7 +258,7 @@ for i in "${!files[@]}"; do
     *) cp "$src" "$dst";;
   esac
 done
-chmod 755 "$dest/target/x86_64-pc-windows-msvc/release/victory.exe"
+chmod 755 "$dest/target/x86_64-pc-windows-msvc/release/victory.exe" "$dest/tools/native/bin/native-cs-census"
 # The driver's manifest names the library relative to itself (the loader
 # reads a relative path from the manifest's folder).
 mkdir -p "$dest/deps/mesa-inst/share/vulkan/icd.d"
