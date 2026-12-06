@@ -101,7 +101,14 @@ done
 GENERATED=(
   deps/mesa-inst/share/vulkan/icd.d/radeon_icd.x86_64.json
   RELEASE
+  licenses/libdrm/NOTICE
 )
+# libdrm (linked into the driver) has no licence file: its notices are the
+# comments at the top of its sources, the core's and the amdgpu library's.
+libdrm_src=$build/deps/src-libdrm
+for f in xf86drm.c amdgpu/amdgpu_device.c; do
+  [ -f "$libdrm_src/$f" ] || fail "no $libdrm_src/$f for libdrm's licence notice"
+done
 
 # --- Never in a release, whatever the lists above say -------------------------
 # Checked against every path of the final listing. The tools that make the
@@ -273,6 +280,13 @@ cat > "$dest/deps/mesa-inst/share/vulkan/icd.d/radeon_icd.x86_64.json" <<JSON
     "file_format_version": "1.0.1"
 }
 JSON
+mkdir -p "$dest/licenses/libdrm"
+for f in xf86drm.c amdgpu/amdgpu_device.c; do
+  echo "libdrm, $f:"
+  # The first comment block that holds a copyright.
+  awk '/^\/\*/ { b = "" } { b = b $0 "\n" } /\*\// { if (b ~ /Copyright/) { printf "%s", b; exit } b = "" }' "$libdrm_src/$f"
+  echo
+done > "$dest/licenses/libdrm/NOTICE"
 commit=$(git -C "$root" rev-parse HEAD)
 cat > "$dest/RELEASE" <<TXT
 name=Homecoming

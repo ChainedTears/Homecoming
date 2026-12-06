@@ -52,6 +52,13 @@ downloads DXC, DXVK's `dxgi.dll`, `d3dcompiler_47.dll` and the FSR 4 DLLs from t
 (each checked against a SHA-256 sum) and makes the Wine prefix. `./install.sh --check` only
 checks.
 
+On RDNA 3.5 it then offers the native compute programs (optional): the console's own compute
+programs, rewritten for your GPU from your game files and run in place of their translations.
+`tools/native/make-programs.sh` makes them at any time (about 3 minutes; it needs LLVM 21 or
+newer, e.g. the `llvm-21` package, or ROCm) and turns them on in `run.conf`
+(`VICTORY_NATIVE_CS_DIR`; `0` turns them off). They are never in a release: they are made from
+your copy of the game. Details: [NATIVE-CS.md](NATIVE-CS.md).
+
 ## 3. Play
 
 ```sh
