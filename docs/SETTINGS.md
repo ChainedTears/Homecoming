@@ -17,7 +17,7 @@ choices or the accepted range.
 | `VICTORY_FULLSCREEN` | unset | 0, 1 | `1`: borderless fullscreen |
 | `VICTORY_FULLSCREEN_RES` | unset | Same sizes as `VICTORY_OUTPUT` | Fullscreen size, if not the screen's |
 | `VICTORY_PILLARBOX` | unset | 0, 1 | With `VICTORY_FULLSCREEN=1`, black bars on non-16:9 screens. Uses a little more VRAM |
-| `VICTORY_FRAME_INTERVAL_MS` | unset | 0, 16.667, 20, 33.333, 50, 100 | Frame interval in ms: 16.667 is 60 fps, 33.333 is 30 fps, 0 is no wait. Unset follows the title |
+| `VICTORY_FRAME_INTERVAL_MS` | unset | 0, 16.667, 20, 33.333, 50, 100 | Frame interval in ms: 16.667 is 60 fps, 33.333 is 30 fps, 0 is no wait. Unset follows the title (33.333 in the world, a 30 fps cap: kept by default). On the Radeon 8060S, `0` gives ~8 % more frames on average (29.3 against 27 fps in the benchmark) but frame times spread more; best with a variable-refresh display. Whether the title's timing holds above 30 is not checked |
 
 ### Upscaling and frame generation
 
@@ -144,6 +144,21 @@ Listed in the menu under Performance.
 | `VICTORY_RECORD_RANGES=1` | Shaders read a buffer they read as raw bytes (constant buffers among them) by its record in the title's heap alone: a constant buffer by the address and size its record names, any other buffer by the range the host writes into its record, instead of looking it up in the host's table (one load less in the chain before the data, some 15 scalar instructions less per buffer). Typed buffers then hash their places at any `VICTORY_RECORD_PLACES` level. Off by default; changes the translations, so shaders are prepared again once |
 | `VICTORY_PARTS_ONE_CALL=1` | A submission's joined parts go to the queue in one `ExecuteCommandLists` call, with a global barrier between each two parts, instead of one call each (fewer kernel submissions a frame). Needs enhanced barriers. Off by default; the per-second "calls to the queue per frame by submissions sent ahead" line counts them |
 | `VICTORY_KEEP_HOST_BUFFERS=1` | Host lists' and preludes' command allocators are kept instead of made anew every 60 s, and idle host lists are not let go for age, while the card's memory is within its budget: the driver's command memory (command and upload blocks, in the card's memory) stays at the largest a list recorded instead of being freed and grown back block by block, each free an unmap whose page-table update waits for all queued work. Off by default; the per-second "host command allocators a second" line counts what is made and let go |
+
+### Native compute (experimental)
+
+The console's own compute programs run in place of their translations: rewritten for RDNA 3.5
+by `tools/native/resolve.py`, loaded by the patched RADV, and checked against the translation
+on the GPU. About +2 % uncapped with the 583 programs that pass the check. Details:
+[NATIVE-CS.md](NATIVE-CS.md).
+
+| Setting | Effect |
+|---|---|
+| `VICTORY_NATIVE_CS=<hash>,...` | The compute programs (container hashes, as the log names shaders) to run natively. Changes the translations of compute programs that read the heap, so shaders are prepared again once |
+| `VICTORY_NATIVE_FROM=<dir>` | Where the rewritten programs are (`<hash>.bin` and `<hash>.meta` from `resolve.py`) |
+| `RADV_NATIVE_DIR=<dir>` | Where xmem writes the programs for RADV, and RADV reads them; without it RADV's native path does nothing |
+| `VICTORY_NATIVE=0` | Binds the translations although the native programs are made |
+| `VICTORY_NATIVE_CHECK=<n>` | Runs the first `n` dispatches of each native program twice, translated and native, on the same input, and logs where their results differ (`_ONLY=<hashes>`, `_AT=<frame>`, `_KEEP=native`, `_SELF=1`: the translation against itself, `_HEAP_STORES=0`) |
 
 ### Runtime-only settings
 
