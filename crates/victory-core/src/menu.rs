@@ -684,11 +684,14 @@ mod tests {
         let presets = load_presets(&defs, &settings);
         assert_eq!(
             presets.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
-            ["potato", "low", "medium", "high", "ultra"]
+            ["potato", "low", "medium", "high", "ultra", "strix", "strix-1440"]
         );
+        // The five quality steps set the level of detail; the strix presets
+        // are machine settings over a step's.
         assert!(
             presets
                 .iter()
+                .filter(|(n, _)| !n.starts_with("strix"))
                 .all(|(_, values)| values.iter().any(|(n, _)| n == "VICTORY_LOD_SCALE"))
         );
 
