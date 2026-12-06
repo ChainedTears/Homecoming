@@ -2866,6 +2866,7 @@ impl State {
             }) else {
                 continue;
             };
+            c.touch(slot);
             let record = u64::from(words[2]) << 32 | u64::from(words[1]);
             let fresh = c.host.quick_key(slot) != record;
             let known = self.ready.get(&record).copied();
@@ -2888,7 +2889,6 @@ impl State {
                 read_depth |= depth;
                 continue;
             }
-            c.touch(slot);
             self.counts[1] += 1;
             self.counts[if fresh {
                 2
