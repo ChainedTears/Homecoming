@@ -522,6 +522,19 @@ bound, not a promise. What costs is likely the drain of compute work at each wai
 thousands of small dispatches. Skipping a wait safely needs to know that nothing the dispatches
 before it write is read by those after it.
 
+### Programs that read title memory by address (2026-12-05, evening)
+
+The largest programs left translated (the ray-tracing walkers: 6d7fe774, f22a76fc, a1b20bc4,
+b58eb3ca, 3592426e, 36f04a4e, f607780a; some 5.7 ms a frame serialized) read the structures by
+address (`global_load` with pointers from constant buffers and from ray-tracing structure
+descriptors, which the title's tables hold as the console's raw words). A rewrite that adds
+the distance from title memory to the card to every such access, and moves a structure
+descriptor's base to the card, assembles for all seven (`local/native/resolve-addressed.py`, not
+in the tool). Five of seven lose the device at once (GPUVM faults): the structures lie in
+paged title memory (9.3 GB, none of it on the card at the title's addresses), which the
+translation reaches through its directory of host copies, node by node. A native program
+would have to do the same lookup on every access. Not pursued.
+
 ## Next step
 
 Run `34fb51b8a0312e82` natively in the game behind a switch, with:
