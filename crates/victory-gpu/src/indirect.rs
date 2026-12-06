@@ -592,6 +592,7 @@ fn record_clamp(
     #[cfg(feature = "diagnostics")]
     crate::copystat::add(crate::copystat::C::IndirectBounded, 1);
     // Its barriers and dispatch, timed with xmem's other work (VICTORY_PORT_TIMES).
+    #[cfg(feature = "diagnostics")]
     let _port = crate::host::rtstamps::port(|| l, "port: indirect clamp");
     unsafe {
         match around {
