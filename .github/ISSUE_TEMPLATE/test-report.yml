@@ -1,0 +1,215 @@
+name: Report your run
+description: How Homecoming ran on your PC, with the same fields as a PortWatch Lab report.
+title: "Run: <GPU>, <avg> fps"
+labels: ["test report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. Run the Lab benchmark first (`./run.sh play VICTORY_BENCH=rt VICTORY_BENCH_MINUTES=10`, see docs/QUICKSTART.md) and play normally in the world until it ends. Most answers are in `local/benchmark/<date>-rt/bench_results.txt`.
+
+        Never attach game files, shader dumps or logs that contain game data. A screenshot belongs in `#evidence` on PortWatch's Fluxer; link to it here.
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Lab rules
+      options:
+        - label: Render 2560x1440, output 3840x2160, upscaler on Quality (the VICTORY_BENCH run sets this)
+          required: true
+        - label: No frame generation (DLSS FG, FSR FG, AFMF, Smooth Motion, Lossless Scaling / lsfg-vk) and no RSR or NIS, for the whole test
+          required: true
+        - label: A few minutes of normal play in the world
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: Homecoming version
+      description: The Version line of bench_results.txt (a commit, or a release name)
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU
+      placeholder: Radeon 8060S (Ryzen AI Max+ 395)
+    validations:
+      required: true
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU
+    validations:
+      required: true
+  - type: input
+    id: ram
+    attributes:
+      label: RAM
+      description: Total, and for an APU the GPU's share if you set one (VRAM carve-out, GTT size)
+      placeholder: 64 GB, 512 MB carve-out, GTT 32 GB
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Distribution
+      placeholder: Fedora 43
+    validations:
+      required: true
+  - type: input
+    id: kernel
+    attributes:
+      label: Kernel
+      description: uname -r
+    validations:
+      required: true
+  - type: input
+    id: mesa
+    attributes:
+      label: Mesa
+      description: Homecoming brings its own patched RADV (Mesa 26.3.1 at present). Say so, or name another if you set VICTORY_MESA.
+      value: Homecoming's patched RADV
+    validations:
+      required: true
+  - type: input
+    id: proton
+    attributes:
+      label: Proton
+      description: The "Runtime:" line at the start of the run
+      placeholder: Proton - Experimental
+    validations:
+      required: true
+  - type: dropdown
+    id: preset
+    attributes:
+      label: Preset in run.conf
+      description: The Lab benchmark replaces it for the run; this is what you play with otherwise
+      options:
+        - strix
+        - strix-1440
+        - potato
+        - low
+        - medium
+        - high
+        - ultra
+        - none
+    validations:
+      required: true
+  - type: input
+    id: resolution
+    attributes:
+      label: Render and output resolution
+      description: As the panel shows it
+      value: 2560x1440 -> 3840x2160
+    validations:
+      required: true
+  - type: dropdown
+    id: upscaler
+    attributes:
+      label: Upscaler
+      options:
+        - FSR 4, Quality
+        - FSR 3.1, Quality
+        - Other (say which in the notes)
+    validations:
+      required: true
+  - type: dropdown
+    id: rt
+    attributes:
+      label: Ray tracing
+      options:
+        - "On (VICTORY_BENCH=rt)"
+        - "Off (VICTORY_BENCH=nort)"
+    validations:
+      required: true
+  - type: dropdown
+    id: native
+    attributes:
+      label: Native compute (VICTORY_NATIVE_CS)
+      options:
+        - Off (default)
+        - On (say how many programs in the notes)
+    validations:
+      required: true
+  - type: dropdown
+    id: framegen
+    attributes:
+      label: Frame generation
+      description: Must be off for a Lab report
+      options:
+        - "Off"
+    validations:
+      required: true
+  - type: input
+    id: average
+    attributes:
+      label: Average fps
+    validations:
+      required: true
+  - type: input
+    id: low
+    attributes:
+      label: 1% low fps
+    validations:
+      required: true
+  - type: input
+    id: lowest
+    attributes:
+      label: Lowest fps (slowest whole second)
+    validations:
+      required: true
+  - type: input
+    id: highest
+    attributes:
+      label: Highest fps (quickest whole second)
+    validations:
+      required: true
+  - type: input
+    id: minutes
+    attributes:
+      label: Minutes played
+    validations:
+      required: true
+  - type: input
+    id: crashes
+    attributes:
+      label: Crashes
+      description: None, or what happened (a crash, a freeze, a GPU reset) and when
+    validations:
+      required: true
+  - type: input
+    id: vram
+    attributes:
+      label: Video memory used (GB)
+    validations:
+      required: true
+  - type: input
+    id: memory
+    attributes:
+      label: RAM used by the game (GB)
+    validations:
+      required: true
+  - type: dropdown
+    id: progress
+    attributes:
+      label: How far it got
+      options:
+        - Doesn't start
+        - Exe runs
+        - First frame
+        - Main menu
+        - In the world
+        - Playable (you controlled a character)
+    validations:
+      required: true
+  - type: input
+    id: screenshot
+    attributes:
+      label: Screenshot link from #evidence
+      description: The message link of your 3840x2160 screenshot in #evidence on PortWatch's Fluxer (https://fluxer.gg/OnlxqoHf)
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: The Notes line of bench_results.txt, how the picture compares with the Series X, stutter, anything unusual

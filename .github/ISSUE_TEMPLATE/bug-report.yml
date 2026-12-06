@@ -1,0 +1,78 @@
+name: Bug report
+description: Something in Homecoming does not work (setup, start, crash, picture, performance).
+title: "<what goes wrong>"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never attach game files, shader dumps, captures or saves. Logs are fine when they hold only Homecoming's own lines; cut anything else.
+
+        Using a repack or a build with proprietary files in it? That is out of scope (README, "Repacks and third-party distributions").
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected, what happened instead
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where it goes wrong
+      options:
+        - install.sh or setup.sh
+        - ./run.sh shaders
+        - Preparing pipelines (first play)
+        - Start-up, before the menu
+        - Menus
+        - In the world
+        - After a while in the world (crash, freeze, GPU reset)
+        - Picture (missing or wrong graphics)
+        - Performance
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Homecoming version
+      description: git log -1 --oneline, or the release name in RELEASE
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and CPU
+    validations:
+      required: true
+  - type: input
+    id: ram
+    attributes:
+      label: RAM (and for an APU, the GTT size from ./install.sh --check)
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution, kernel, Proton
+      placeholder: Arch, 6.17.2, Proton - Experimental
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings
+      description: The lines you changed in run.conf (not the GAME= path), and any NAME=value after ./run.sh
+      render: shell
+  - type: textarea
+    id: check
+    attributes:
+      label: ./install.sh --check
+      description: Its output
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The last 50 lines of local/run/last.log, and the lines around the first error
+      render: text
