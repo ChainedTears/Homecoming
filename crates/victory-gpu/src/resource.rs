@@ -3169,7 +3169,7 @@ fn host_texture_in(
     texture
 }
 
-/// `VICTORY_ALIAS_CAST=1`: the title's R32_UINT textures that shaders write
+/// On unless `VICTORY_ALIAS_CAST=0`: the title's R32_UINT textures that shaders write
 /// are made castable to R9G9B9E5_SHAREDEXP, and a view the title places over
 /// one in that format ([`alias_of`]) is a view of the texture itself: no copy
 /// into a texture of the view's own before each read (`crate::texture::alias`,
@@ -3178,7 +3178,7 @@ fn host_texture_in(
 #[cfg(windows)]
 pub(crate) fn alias_cast() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("VICTORY_ALIAS_CAST").is_ok_and(|v| v.trim() == "1"))
+    *ON.get_or_init(|| std::env::var("VICTORY_ALIAS_CAST").map_or(true, |v| v.trim() != "0"))
 }
 
 /// With [`alias_cast`]: for `placed`, a texture made for an R9G9B9E5 view the
