@@ -138,6 +138,16 @@ pub(crate) fn before(list: &ID3D12GraphicsCommandList) -> Option<usize> {
     start(list)
 }
 
+/// `VICTORY_MESH_STAMPS=1`: the first stamp of a mesh draw, as [`before`] for dispatches (the
+/// pairs are summed by pipeline in the same report).
+pub(crate) fn before_mesh(list: &ID3D12GraphicsCommandList) -> Option<usize> {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("VICTORY_MESH_STAMPS").is_some_and(|v| v == "1")) {
+        return None;
+    }
+    start(list)
+}
+
 fn start(list: &ID3D12GraphicsCommandList) -> Option<usize> {
     let ring = ring()?;
     let pair = (NEXT.fetch_add(1, Relaxed) as usize) % PAIRS;

@@ -5237,9 +5237,23 @@ impl State {
                     if let Some(p) = self.draw_pipeline() {
                         self.tiled(list, p, false, false, None);
                     }
+                    #[cfg(feature = "diagnostics")]
+                    let stamp = crate::host::rtstamps::before_mesh(&list.list);
                     unsafe { l6.DispatchMesh(x.min(65_535), 1, 1) };
                     #[cfg(feature = "diagnostics")]
                     drop(_sample);
+                    #[cfg(feature = "diagnostics")]
+                    if stamp.is_some()
+                        && let Some(p) = self.draw_pipeline()
+                    {
+                        crate::host::rtstamps::after(
+                            &list.list,
+                            stamp,
+                            crate::host::rtstamps::Kind::Other,
+                            p.pso.as_raw() as usize,
+                            &format!("mesh {}", p.name),
+                        );
+                    }
                     self.drew(list, self.draw_pipeline());
                     DRAWN.fetch_add(1, Ordering::Relaxed);
                     true
@@ -5936,6 +5950,8 @@ impl State {
         #[cfg(feature = "diagnostics")]
         let stamp = if kind == DISPATCH {
             crate::host::rtstamps::before(&list.list)
+        } else if kind == MESH {
+            crate::host::rtstamps::before_mesh(&list.list)
         } else {
             None
         };
@@ -5984,9 +6000,17 @@ impl State {
             crate::host::rtstamps::after(
                 &list.list,
                 stamp,
-                self.stamp_kind(p),
+                if kind == DISPATCH {
+                    self.stamp_kind(p)
+                } else {
+                    crate::host::rtstamps::Kind::Other
+                },
                 p.pso.as_raw() as usize,
-                &p.name,
+                &if kind == DISPATCH {
+                    p.name.clone()
+                } else {
+                    format!("mesh indirect {}", p.name)
+                },
             );
         }
         if kind == DISPATCH {
