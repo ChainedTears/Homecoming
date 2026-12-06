@@ -31,6 +31,8 @@ the game, and how to send a PortWatch Lab report). **Every measurement:** [docs/
 Measured on the Radeon 8060S (cutscene benchmark, Series X profile, ray tracing on; details
 below):
 
+- PortWatch Lab settings (1440p rendered to a 4K output, FSR 4 Quality, no frame generation),
+  in the world: 20.7 fps average, 12.2 fps 1 % low.
 - 26.8 to 27.0 fps average with the title's own 30 fps cap; 31.0 fps uncapped (2026-12-06).
 - Uncapped, with 578 of the compute programs native: 32.1 fps, +3.5 % (3 alternating pairs).
 - `strix` preset (Series S profile): about 37.7 fps, measured before the cap was kept.
@@ -88,6 +90,22 @@ obtained copies.
 
 ## Performance on Ryzen AI Max+ 395 (Radeon 8060S)
 
+### PortWatch Lab settings
+
+The settings PortWatch's Lab ranks builds at: Series X profile, 2560x1440 rendered to a
+3840x2160 output, FSR 4 Quality, ray tracing on, no frame generation (`./run.sh play
+VICTORY_BENCH=rt`, [docs/QUICKSTART.md](docs/QUICKSTART.md)). 3 minutes per run, self-reported.
+
+| | avg fps | 1 % low | p50 frame | p99 frame |
+|---|---|---|---|---|
+| in the world (the first stretch with the HUD, on the boat), 2026-12-06 | 20.7 | 12.2 | 48.2 ms | 82 ms |
+| same, native compute on | 20.8 | 11.1 | 48.0 ms | 90 ms |
+| opening cutscene, 2026-12-05 | 17.0 | 8.1 | 57.0 ms | 124 ms |
+
+At 4K most of the frame is pixel work, so native compute changes little there (one run each).
+
+### Cutscene benchmark, 1706x960 to 1440p
+
 Measured with the cutscene benchmark (`tools/strix/bench.sh`), Series X profile, ray tracing
 on, the translator options of the `strix` presets, December 2026. The title asks for a frame
 every 33.3 ms there, so the average cannot pass 30 fps; Homecoming keeps that cap.
@@ -96,8 +114,8 @@ every 33.3 ms there, so the average cannot pass 30 fps; Homecoming keeps that ca
 |---|---|---|---|---|
 | capped (default) | 26.8 to 27.0 | 12.1 to 12.3 | 34.4 ms | 81 to 82 ms |
 | capped, 338 compute programs native | 26.9 to 27.2 | 12.2 to 13.1 | 34.0 to 34.3 ms | 76.5 to 82 ms |
-| uncapped (`VICTORY_FRAME_INTERVAL_MS=0`) | 28.8 to 29.9 (29.3) | 12.3 to 13.1 | 32.4 to 34.1 ms | 76 to 82 ms |
-| uncapped, 583 compute programs native | 29.6 to 30.5 (29.9) | 12.2 to 13.4 | 31.8 to 33.1 ms | 74.5 to 82 ms |
+| uncapped (`VICTORY_FRAME_INTERVAL_MS=0`), 2026-12-06 | 30.6 to 31.6 (31.0) | 13.4 to 13.6 | 31.1 to 31.8 ms | 73 to 75 ms |
+| uncapped, 578 compute programs native, 2026-12-06 | 31.9 to 32.5 (32.1) | 13.7 to 14.3 | 29.9 to 30.6 ms | 70 to 73 ms |
 
 - Faster presets: `strix` (Series S profile) ~37.7 fps and `strix-1440` (render scale 0.5)
   ~34.8 fps, measured before the cap was kept; see [docs/STRIX-HALO.md](docs/STRIX-HALO.md).
@@ -108,7 +126,9 @@ every 33.3 ms there, so the average cannot pass 30 fps; Homecoming keeps that ca
   difference between runs.
 - Where the frame goes, per frame (xmem's own timestamps, serialized): compute ~38 ms in
   ~2,300 dispatches, mesh draws ~15 ms in ~2,200 (they drive the dips), other draws ~6 ms,
-  xmem's own GPU work ~1 ms.
+  xmem's own GPU work ~1.3 ms.
+- The uncapped rows are 3 alternating pairs of runs (translated, native); the capped rows are
+  from 2026-12-05, before the alias copies were removed.
 - What still costs, and every measured improvement: [docs/LEDGER.md](docs/LEDGER.md).
 
 ## Quick start
