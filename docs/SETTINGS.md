@@ -151,7 +151,7 @@ Listed in the menu under Performance.
 
 The console's own compute programs run in place of their translations: rewritten for RDNA 3.5
 by `tools/native/resolve.py`, loaded by the patched RADV, and checked against the translation
-on the GPU. About +2 % uncapped with the 583 programs that pass the check (578 of them can be made from the game files with `tools/native/make-programs.sh`). Details:
+on the GPU. About +3.5 % uncapped (2026-12-06, 3 alternating pairs) with the 578 programs `tools/native/make-programs.sh` makes from the game files; recommended on RDNA 3.5. Details:
 [NATIVE-CS.md](NATIVE-CS.md).
 
 | Setting | Effect |

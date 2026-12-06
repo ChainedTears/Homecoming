@@ -561,6 +561,10 @@ both as the same. Measured on the reference PC, from scratch: the census matches
 programs were made from byte for byte, and all 578 programs pass the check with ROCm's LLVM and
 with LLVM 22 (189 s in all).
 
+Frame rate with them (current main, alias copies gone; 3 alternating pairs of 3-minute
+uncapped runs of the cutscene benchmark): translated 31.6 / 30.6 / 30.9 fps, native 32.0 / 31.9 /
+32.5, **+3.5 %**, 1 % lows and median frames better in every pair.
+
 578, not 583: five programs were qualified as an earlier version of the rewriter made them
 (`all2`); the rewriter now makes them otherwise (80 bytes more in `29be03ccaa4e353a`), and those
 new versions were never checked in the game. They are left out until they are.

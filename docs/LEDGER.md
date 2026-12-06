@@ -49,6 +49,7 @@ Every measured gain, newest last. Uncapped means `VICTORY_FRAME_INTERVAL_MS=0`.
 | 2026-12-04 | `strix` presets (Series S profile, or Series X at render scale 0.5) | +30 to 40 % over Series X default | cutscene benchmark |
 | 2026-12-05 | native compute: 338, then 583 of the title's compute programs run as the console's own code, rewritten for RDNA 3.5 (`VICTORY_NATIVE_CS`) | ~+2 % uncapped (29.3 -> 29.8 to 30.1 fps); capped, better 1 % lows and p99 in 2 of 3 runs; compute -7.6 % serialized | 4 translated and 5 native uncapped runs; per-dispatch stamps |
 | 2026-12-05 | views the title places over a texture in another format (R9G9B9E5 over R32_UINT, ~74 a frame) read that texture itself, made castable, instead of a copy of it (`VICTORY_ALIAS_CAST`, on by default) | ~+9 % uncapped (28.6 -> 31.2 fps; 29.3/27.5/29.0 -> 30.8/31.3/31.5), median frame 34.2 -> 31.3 ms, 1 % lows better in 2 of 3 pairs; same picture | 3 alternating pairs of 3-minute uncapped runs |
+| 2026-12-06 | native compute measured again on current main (alias copies gone), with the 578 programs `tools/native/make-programs.sh` makes from the game files (`VICTORY_NATIVE_CS_DIR`) | **+3.5 % uncapped** (31.6/30.6/30.9 -> 32.0/31.9/32.5 fps), 1 % lows 13.6/13.4/13.6 -> 14.0/13.7/14.3, median frame 31.1-31.8 -> 29.9-30.6 ms: better in every pair; the picture as translated | 3 alternating pairs of 3-minute uncapped runs |
 
 ## Tried, no gain
 
