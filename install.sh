@@ -331,6 +331,20 @@ elif [ ! -f "$root/target/x86_64-pc-windows-msvc/release/victory.exe" ] || [ ! -
   exit 0
 fi
 
+# --- Native compute (RDNA 3.5) --------------------------------------------------
+if (( amd )) && [ "$generation" = rdna35 ] && [ -t 0 ]; then
+  echo
+  echo "Native compute (optional): the title's own compute programs, rewritten for RDNA 3.5, run in place"
+  echo "of their translations (docs/NATIVE-CS.md). They are made here from your game files: about 3 minutes,"
+  echo "LLVM 21 or newer (or ROCm) needed. Measured so far: compute about 10 % faster, frame rate within noise."
+  read -r -p "Make them now? [y/N] " answer || answer=n
+  if [[ $answer =~ ^[Yy] ]]; then
+    "$root/tools/native/make-programs.sh" --game "$game" || echo "Not made (see above); tools/native/make-programs.sh makes them later."
+  else
+    echo "  Later: tools/native/make-programs.sh"
+  fi
+fi
+
 echo
 echo "Done. Next:"
 echo "  ./run.sh shaders      translate the game's shaders (once, several minutes)"

@@ -158,6 +158,21 @@ if [ -n "${LSFG_PROCESS:-}" ]; then
 else
   export DISABLE_LSFG=1
 fi
+# VICTORY_NATIVE_CS_DIR=<dir>: the native compute programs tools/native/make-programs.sh made
+# there (list.txt, programs/), run in place of their translations (docs/NATIVE-CS.md); 0: off.
+# VICTORY_NATIVE_CS, VICTORY_NATIVE_FROM and RADV_NATIVE_DIR given by hand win.
+if [ -n "${VICTORY_NATIVE_CS_DIR:-}" ] && [ "$VICTORY_NATIVE_CS_DIR" != 0 ] && [ -z "${VICTORY_NATIVE_CS:-}" ]; then
+  if [ -s "$VICTORY_NATIVE_CS_DIR/list.txt" ] && [ -d "$VICTORY_NATIVE_CS_DIR/programs" ]; then
+    export VICTORY_NATIVE_CS=$(grep -o '^[0-9a-f]\{16\}' "$VICTORY_NATIVE_CS_DIR/list.txt" | paste -sd, -)
+    export VICTORY_NATIVE_FROM=${VICTORY_NATIVE_FROM:-$VICTORY_NATIVE_CS_DIR/programs}
+    export RADV_NATIVE_DIR=${RADV_NATIVE_DIR:-$VICTORY_NATIVE_CS_DIR/radv}
+    mkdir -p "$RADV_NATIVE_DIR"
+    # The programs find views through the places and ranges records carry (as qualified).
+    export VICTORY_RECORD_PLACES=1 VICTORY_RECORD_RANGES=1
+  else
+    echo "warning: VICTORY_NATIVE_CS_DIR=$VICTORY_NATIVE_CS_DIR holds no programs (tools/native/make-programs.sh makes them); running without" >&2
+  fi
+fi
 if [ "${VICTORY_NATIVE_COMPUTE:-}" = 1 ] && [ -z "${VICTORY_NATIVE_COMPUTE_ONLY:-}" ]; then
   export VICTORY_NATIVE_COMPUTE_ONLY=$(win "$root/config/native-compute.txt")
 fi

@@ -150,11 +150,12 @@ Listed in the menu under Performance.
 
 The console's own compute programs run in place of their translations: rewritten for RDNA 3.5
 by `tools/native/resolve.py`, loaded by the patched RADV, and checked against the translation
-on the GPU. About +2 % uncapped with the 583 programs that pass the check. Details:
+on the GPU. About +2 % uncapped with the 583 programs that pass the check (578 of them can be made from the game files with `tools/native/make-programs.sh`). Details:
 [NATIVE-CS.md](NATIVE-CS.md).
 
 | Setting | Effect |
 |---|---|
+| `VICTORY_NATIVE_CS_DIR=<dir>` | The programs `tools/native/make-programs.sh` made there (it writes this into run.conf): sets the four below and `VICTORY_RECORD_PLACES=1 VICTORY_RECORD_RANGES=1`. `0`: off |
 | `VICTORY_NATIVE_CS=<hash>,...` | The compute programs (container hashes, as the log names shaders) to run natively. Changes the translations of compute programs that read the heap, so shaders are prepared again once |
 | `VICTORY_NATIVE_FROM=<dir>` | Where the rewritten programs are (`<hash>.bin` and `<hash>.meta` from `resolve.py`) |
 | `RADV_NATIVE_DIR=<dir>` | Where xmem writes the programs for RADV, and RADV reads them; without it RADV's native path does nothing |

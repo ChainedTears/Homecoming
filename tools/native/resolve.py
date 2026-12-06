@@ -508,39 +508,57 @@ def main():
         for line in f:
             c = line.split("\t")
             census[c[0]] = int(c[3], 0)
+    # RESOLVE_KEEP_GOING=1: a program that cannot be rewritten is named (`<hash>: failed: ...`) and
+    # the others still are; the exit status is 1 if any failed (make-programs.sh).
+    keep_going = os.environ.get("RESOLVE_KEEP_GOING") == "1"
+    failed = 0
     for p in rdna3.programs(export):
         if p["hash"] not in only:
             continue
-        texts = rdna3.disasm(p["insts"], p["w64"])
-        global DEBUG_VGPR
-        DEBUG_VGPR = p["vgprs"] + 12
-        replace, tables, sgprs, lanes = plan(p, texts)
-        lines, extra, notes = rdna3.convert(p, replace)
-        extra = max(extra, lanes)
-        base = os.path.join(outdir, p["hash"])
-        assemble_far(lines, base, p["w64"], far_pair(p, texts))
-        code = open(base + ".bin", "rb").read()
-        holes = {}
-        for name, value in HOLES.items():
-            pat = value.to_bytes(4, "little")
-            at = [i for i in range(0, len(code) - 3, 4) if code[i:i + 4] == pat]
-            holes[name] = at
-        rsrc2 = census.get(p["hash"])
-        if rsrc2 is None:
-            raise ValueError(f"{p['hash']}: not in {census_path}")
-        vgprs = max(p["vgprs"] + extra, DEBUG_VGPR + 3 if DEBUG is not None else 0)
-        meta = dict(hash=p["hash"], wave64=p["w64"], vgprs=vgprs, sgprs=sgprs, tables=tables,
-                    descriptors=len(replace), holes=holes, notes=dict(notes))
-        json.dump(meta, open(base + ".json", "w"), indent=1)
-        with open(base + ".meta", "w") as m:
-            m.write(f"wave64 {int(p['w64'])}\nvgprs {meta['vgprs']}\nsgprs {sgprs}\nrsrc2 {rsrc2}\n")
-            m.write(f"tables {' '.join(f'{r}@{u}' for r, u in tables)}\n")
-            m.write(f"sampler_tables {' '.join(map(str, p.get('sampler_tables', [])))}\n")
-            for name, at in holes.items():
-                m.write(f"hole {name} {' '.join(map(str, at))}\n")
-        print(f"{p['hash']}: {len(replace)} descriptor loads resolved, {len(code)} bytes, "
-              f"SGPRs {sgprs}, VGPRs {meta['vgprs']}, tables {tables}, "
-              f"holes {sum(len(v) for v in holes.values())}")
+        if not keep_going:
+            one(p, outdir, census, census_path)
+            continue
+        try:
+            one(p, outdir, census, census_path)
+        except Exception as e:  # noqa: BLE001 - reported per program
+            failed += 1
+            print(f"{p['hash']}: failed: {str(e).splitlines()[0] if str(e) else type(e).__name__}", flush=True)
+    if failed:
+        sys.exit(1)
+
+
+def one(p, outdir, census, census_path):
+    """Rewrites one program into OUTDIR: <hash>.bin, .json, .meta (and .s)."""
+    texts = rdna3.disasm(p["insts"], p["w64"])
+    global DEBUG_VGPR
+    DEBUG_VGPR = p["vgprs"] + 12
+    replace, tables, sgprs, lanes = plan(p, texts)
+    lines, extra, notes = rdna3.convert(p, replace)
+    extra = max(extra, lanes)
+    base = os.path.join(outdir, p["hash"])
+    assemble_far(lines, base, p["w64"], far_pair(p, texts))
+    code = open(base + ".bin", "rb").read()
+    holes = {}
+    for name, value in HOLES.items():
+        pat = value.to_bytes(4, "little")
+        at = [i for i in range(0, len(code) - 3, 4) if code[i:i + 4] == pat]
+        holes[name] = at
+    rsrc2 = census.get(p["hash"])
+    if rsrc2 is None:
+        raise ValueError(f"{p['hash']}: not in {census_path}")
+    vgprs = max(p["vgprs"] + extra, DEBUG_VGPR + 3 if DEBUG is not None else 0)
+    meta = dict(hash=p["hash"], wave64=p["w64"], vgprs=vgprs, sgprs=sgprs, tables=tables,
+                descriptors=len(replace), holes=holes, notes=dict(notes))
+    json.dump(meta, open(base + ".json", "w"), indent=1)
+    with open(base + ".meta", "w") as m:
+        m.write(f"wave64 {int(p['w64'])}\nvgprs {meta['vgprs']}\nsgprs {sgprs}\nrsrc2 {rsrc2}\n")
+        m.write(f"tables {' '.join(f'{r}@{u}' for r, u in tables)}\n")
+        m.write(f"sampler_tables {' '.join(map(str, p.get('sampler_tables', [])))}\n")
+        for name, at in holes.items():
+            m.write(f"hole {name} {' '.join(map(str, at))}\n")
+    print(f"{p['hash']}: {len(replace)} descriptor loads resolved, {len(code)} bytes, "
+          f"SGPRs {sgprs}, VGPRs {meta['vgprs']}, tables {tables}, "
+          f"holes {sum(len(v) for v in holes.values())}")
 
 
 if __name__ == "__main__":

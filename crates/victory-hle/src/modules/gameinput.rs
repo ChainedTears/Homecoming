@@ -1042,9 +1042,10 @@ impl State {
             .smooth(merged(fallback(&keys), mouse), now, key_steer_ms());
         // A benchmark run's scripted sticks (`VICTORY_BENCH_PAN`).
         let stand_in = match victory_core::bench::held_sticks() {
-            Some([lx, ly, rx, ry]) => merged(
+            Some([lx, ly, rx, ry, rt]) => merged(
                 stand_in,
                 PadState {
+                    right_trigger: rt,
                     left_x: lx,
                     left_y: ly,
                     right_x: rx,
@@ -1928,6 +1929,12 @@ mod host {
             // A benchmark run gets past the start screens by itself.
             if victory_core::bench::presses_enter() && !down.contains(&0x0D) {
                 down.push(0x0D);
+            }
+            // A benchmark run's held keys (`VICTORY_BENCH_HOLD`).
+            for &vk in victory_core::bench::held_keys() {
+                if !down.contains(&vk) {
+                    down.push(vk);
+                }
             }
             down.into_iter()
                 .map(|vk| KeyState {

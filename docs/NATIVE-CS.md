@@ -535,6 +535,36 @@ paged title memory (9.3 GB, none of it on the card at the title's addresses), wh
 translation reaches through its directory of host copies, node by node. A native program
 would have to do the same lookup on every access. Not pursued.
 
+## Making the programs on your PC (2026-12-06)
+
+The programs are the console's code, rewritten: they are never committed or shipped. Each PC makes
+its own from its own game files with one command:
+
+```sh
+tools/native/make-programs.sh            # --game DIR, --out DIR (default local/native-cs), --help
+```
+
+1. **Census** of `<game>/shaders.rpf` (`native_cs_census`, built by cargo in a checkout, shipped
+   as `tools/native/bin/native-cs-census` in a release): about 2.5 minutes, 2,682 programs.
+2. **Rewrite** of the qualified programs (`resolve.py`, in parallel): under a minute.
+3. **Check**: a program is kept only if its code hashes as the qualified program's did
+   (`config/native-cs-qualified.txt`, `tools/native/verify.py`). The checksums only recognise two
+   copies of the same program; they hold nothing of the game.
+4. **run.conf**: `VICTORY_NATIVE_CS_DIR=<out>`. `run.sh` then sets `VICTORY_NATIVE_CS`,
+   `VICTORY_NATIVE_FROM`, `RADV_NATIVE_DIR` and the record switches the programs need.
+
+LLVM: ROCm's (`/opt/rocm/llvm`, version 23, the one the programs were qualified with) or LLVM 21
+or 22 from the distribution (`llvm-21`, `llvm-22` on Debian 13). LLVM 19 cannot read some of the
+RDNA 2 code. LLVM 21 and 22 put `s0` where ROCm's LLVM puts an inline 0 in the source fields a
+VOP3 or VOP3P instruction does not read; the hardware ignores those fields and the check reads
+both as the same. Measured on the reference PC, from scratch: the census matches the one the
+programs were made from byte for byte, and all 578 programs pass the check with ROCm's LLVM and
+with LLVM 22 (189 s in all).
+
+578, not 583: five programs were qualified as an earlier version of the rewriter made them
+(`all2`); the rewriter now makes them otherwise (80 bytes more in `29be03ccaa4e353a`), and those
+new versions were never checked in the game. They are left out until they are.
+
 ## Next step
 
 Run `34fb51b8a0312e82` natively in the game behind a switch, with:
@@ -550,6 +580,9 @@ vkd3d's timestamp profile.
 
 - `crates/victory-shader/examples/native_cs_census.rs`: census, translation hashes,
   `NATIVE_EXPORT`, `NATIVE_DISASM`, `--raw`
+- `tools/native/make-programs.sh`: census, rewrite and check in one command
+- `tools/native/resolve.py`: the rewriter with descriptor lookups (what the game runs)
+- `tools/native/verify.py`, `config/native-cs-qualified.txt`: the check against the qualified code
 - `tools/native/rdna3.py`: the rewriter
 - `tools/native/pack.py`: RADV's file format
 - `tools/native/test/run.sh`, `harness.c`: the GPU test
