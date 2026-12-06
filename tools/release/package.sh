@@ -145,6 +145,13 @@ problems=()
 stamp_ok mesa "$mesa_ref" || problems+=("deps/mesa was not built from this commit's patches/mesa.patch on $mesa_ref: run ./setup.sh mesa")
 stamp_ok vkd3d "$vkd3d_ref" || problems+=("deps/vkd3d was not built from this commit's patches/vkd3d*.patch on $vkd3d_ref: run ./setup.sh vkd3d")
 
+# victory.exe carries the commit it was built from (VICTORY_BUILD, shown on
+# the panel): it must be this one, which RELEASE names as the source.
+head7=$(git -C "$root" rev-parse --short=7 HEAD)
+if [ -f "$exe" ] && ! grep -a -q -F "$head7" "$exe"; then
+  problems+=("victory.exe was not built from this commit ($head7): build it from this checkout with ./build.sh")
+fi
+
 # The newest glibc symbol the driver needs: install.sh checks it.
 glibc=
 so=$mesa/lib/x86_64-linux-gnu/libvulkan_radeon.so
@@ -158,7 +165,7 @@ for i in "${!files[@]}"; do
   src=${sources[$i]}
   [[ $src == git:* || $src == gen: ]] && continue
   n=$(grep -c -a -F "$HOME" "$src" || true)
-  if (( n > 0 )); then home_hits+=("${files[$i]}: $n mentions of $HOME"); fi
+  if (( n > 0 )); then home_hits+=("${files[$i]}: $n places name $HOME"); fi
 done
 if (( ${#home_hits[@]} )); then
   problems+=("built files name your home folder (see --help, ALLOW_HOME_PATHS):")
