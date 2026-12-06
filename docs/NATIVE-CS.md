@@ -570,6 +570,13 @@ rewriter now makes them otherwise (80 bytes more in `29be03ccaa4e353a`). Checked
 as made now (`VICTORY_NATIVE_CHECK=2`, run chk5-2): every word they wrote is the translation's, so
 the list holds all 583 again.
 
+**More programs (2026-12-06).** 158 programs the earlier rounds never saw run (their stubs were
+made, but they did not run inside 1-minute check windows) were checked over 3-minute windows
+(`local/native/campaign/run-u.sh`, four batches of 40, no reset): 68 pass, 5 differ, the rest
+still did not run or were refused ("not one sampler heap", 7). The 68 carry another 6.3 % of
+the profiled compute time (the 583: about 51 %). All 651 ran natively together without a fault
+(31.9 fps uncapped, run nat651-1), and `make-programs.sh` makes and verifies all 651.
+
 ## Next step
 
 Run `34fb51b8a0312e82` natively in the game behind a switch, with:

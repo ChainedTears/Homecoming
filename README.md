@@ -1,7 +1,7 @@
 # Homecoming
 
 **Homecoming runs part of the console's own GPU code natively, on Linux with an AMD GPU:**
-583 of the title's 2,682 compute programs run as the console's own RDNA 2 code, rewritten
+651 of the title's 2,682 compute programs run as the console's own RDNA 2 code, rewritten
 for RDNA 3.5, instead of being translated. As far as we know it is the only build that does
 this. The programs are made on your PC from your own game files with one command
 (`tools/native/make-programs.sh`, offered by `install.sh`); the native path is optional and
@@ -84,7 +84,7 @@ obtained copies.
 |---|---|
 | **Runs the game** | Yes, as VIctory xmem does, on Linux with an AMD GPU. |
 | **Tuned for Ryzen AI Max (Strix Halo)** | `strix` and `strix-1440` presets, a fix for APUs with a small VRAM carve-out, and measurements of what helps on this hardware: [docs/STRIX-HALO.md](docs/STRIX-HALO.md). |
-| **Console compute code run natively** | Optional, recommended on RDNA 3.5 (`VICTORY_NATIVE_CS_DIR`): 583 of the title's compute programs run as the console's own code, rewritten for RDNA 3.5 from your game files and checked against the translation on the GPU, +3.5 % uncapped: [docs/NATIVE-CS.md](docs/NATIVE-CS.md). |
+| **Console compute code run natively** | Optional, recommended on RDNA 3.5 (`VICTORY_NATIVE_CS_DIR`): 651 of the title's compute programs run as the console's own code, rewritten for RDNA 3.5 from your game files and checked against the translation on the GPU, +3.5 % uncapped: [docs/NATIVE-CS.md](docs/NATIVE-CS.md). |
 
 ## Performance on Ryzen AI Max+ 395 (Radeon 8060S)
 
