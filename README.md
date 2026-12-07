@@ -4,6 +4,9 @@
 
 # Homecoming
 
+> **Coming: a macOS build for Apple Silicon.** It is planned and starts in a private
+> repository; this one stays Linux and AMD.
+
 **Homecoming runs an Xbox Series title on Linux with an AMD GPU, tuned for RDNA 3.5
 (Ryzen AI).** Its main idea: the console's GPU is RDNA 2, so part of the title's own GPU
 code can run natively instead of being translated. Today 651 of its 2,682 compute
