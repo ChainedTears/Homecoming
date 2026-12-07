@@ -44,7 +44,7 @@ echo
 
 # --- GPU ----------------------------------------------------------------------
 echo "GPU"
-gfx= gpu_name= vram_mib=0 apu=0 amd=0 others=()
+gfx= gpu_name= gpu_dev= vram_mib=0 apu=0 amd=0 others=()
 for dev in /sys/bus/pci/devices/*; do
   [[ $(cat "$dev/class" 2>/dev/null) == 0x03* ]] || continue
   vendor=$(cat "$dev/vendor" 2>/dev/null)
@@ -61,7 +61,7 @@ for dev in /sys/bus/pci/devices/*; do
   v=$(( $(cat "$dev/mem_info_vram_total" 2>/dev/null || echo 0) >> 20 ))
   # Several AMD GPUs (an APU and a card): keep the one with the most memory.
   if [ -z "$gfx" ] || (( v > vram_mib )); then
-    gfx=$this vram_mib=$v
+    gfx=$this vram_mib=$v gpu_dev=$dev
     gpu_name=$(lspci -s "${dev##*/}" 2>/dev/null | sed -E 's/^[^:]*:[^:]*: //')
   fi
 done
@@ -110,6 +110,18 @@ if (( amd )); then
       warn "${gpu_name:-AMD GPU}: could not tell its generation (no IP discovery in sysfs, no vulkaninfo). Continuing; pick a preset by hand if needed.";;
   esac
   [ -n "$gpu_name" ] && note "$gpu_name"
+  # A graphics card: how much of its memory the CPU reaches (BAR 0). With resizable BAR off it is
+  # 256 MiB, and the title's memory stays in system RAM (um.rs wants 4 GiB or more): slower.
+  if (( ! apu )) && [ -n "$gpu_dev" ] && [ -r "$gpu_dev/resource" ] && (( vram_mib > 0 )); then
+    read -r bar_start bar_end _ < "$gpu_dev/resource"
+    bar_mib=$(( (bar_end - bar_start + 1) >> 20 ))
+    if (( bar_end > bar_start && bar_mib < 4096 )); then
+      warn "resizable BAR looks off: the CPU reaches $bar_mib MiB of the card's $vram_mib MiB. The game then keeps its memory in system RAM, which is slower."
+      note "Turn on Resizable BAR (also called Smart Access Memory) and Above 4G Decoding in the PC's firmware (BIOS/UEFI) settings."
+    elif (( bar_end > bar_start )); then
+      ok "resizable BAR: the CPU reaches $bar_mib MiB of the card's memory"
+    fi
+  fi
 fi
 
 # --- Memory -------------------------------------------------------------------
