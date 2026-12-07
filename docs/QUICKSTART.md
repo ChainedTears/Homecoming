@@ -40,6 +40,7 @@ The `homecoming` command, once added:
 | `homecoming bench` | a PortWatch Lab benchmark run |
 | `homecoming native` | make the native compute programs (RDNA 3.5) |
 | `homecoming update` / `check` / `logs` / `uninstall` | the rest |
+| `homecoming gui` | the launcher window (GTK 4): the same in one window; `homecoming desktop` adds it to your applications menu |
 
 **Release by hand:** download `homecoming-<version>-linux-x86_64.tar.xz`
 and its `.sha256` from the [Releases page](https://github.com/ChainedTears/homecoming/releases),

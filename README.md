@@ -32,6 +32,13 @@ path is optional, and recommended on RDNA 3.5.
 curl -fsSL https://raw.githubusercontent.com/ChainedTears/homecoming/main/get.sh | bash
 ```
 
+It installs a `homecoming` command and, on desktops with GTK 4, the launcher: play, settings,
+the PortWatch Lab benchmark and updates in one window (`homecoming gui`).
+
+<p align="center">
+  <img src="docs/assets/launcher.png" alt="The Homecoming launcher: the Play page, with the game folder, preset, native compute and output, a Play button, and the strip of compute programs that run native" width="85%">
+</p>
+
 Step by step, and how to send a PortWatch Lab report: [docs/QUICKSTART.md](docs/QUICKSTART.md).
 **Every measurement:** [docs/LEDGER.md](docs/LEDGER.md).
 

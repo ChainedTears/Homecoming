@@ -330,6 +330,8 @@ class Window(Gtk.ApplicationWindow):
                                ("✕", "close", lambda *_: self.close())):
             b = Gtk.Button(label=text, css_classes=["wm-button", cls])
             b.connect("clicked", act)
+            if os.environ.get("HOMECOMING_GUI_SNAPSHOT"):
+                b.set_can_target(False)  # (test renders: no hover from wherever the pointer sits)
             buttons.append(b)
         bar.set_end_widget(buttons)
         handle.set_child(bar)
