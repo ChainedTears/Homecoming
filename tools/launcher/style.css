@@ -1,88 +1,124 @@
-/* Homecoming launcher: the banner's palette. Near-black ground, dark tiles, orange and peach. */
+/* Homecoming launcher: its own look, from the banner. Near-black ground, dark tiles,
+   orange and peach, monospace type, corners like the logo's cells. */
 @define-color hc_bg #0b0b0c;
-@define-color hc_tile #1f1f22;
-@define-color hc_tile_hi #29292d;
-@define-color hc_line #2a2a2e;
+@define-color hc_rail #08080a;
+@define-color hc_tile #1a1a1d;
+@define-color hc_tile_hi #24242a;
+@define-color hc_line #222226;
 @define-color hc_fg #ece8e3;
-@define-color hc_dim #9c9792;
+@define-color hc_dim #8c8781;
+@define-color hc_faint #5b5752;
 @define-color hc_orange #ff6b48;
 @define-color hc_orange_hi #ff8463;
 @define-color hc_peach #ffc68a;
 
-@define-color window_bg_color @hc_bg;
-@define-color window_fg_color @hc_fg;
-@define-color view_bg_color @hc_bg;
-@define-color view_fg_color @hc_fg;
-@define-color headerbar_bg_color @hc_bg;
-@define-color headerbar_fg_color @hc_fg;
-@define-color headerbar_shade_color transparent;
-@define-color card_bg_color @hc_tile;
-@define-color card_fg_color @hc_fg;
-@define-color popover_bg_color #161618;
-@define-color dialog_bg_color #161618;
-@define-color accent_bg_color @hc_orange;
-@define-color accent_fg_color #0b0b0c;
-@define-color accent_color @hc_orange;
-
-window, .hc-root { background-color: @hc_bg; }
-
-.mono, .wordmark, .tagline, .caption, .stat-value, .console, .chip {
+* {
   font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", "Fira Code", "DejaVu Sans Mono", monospace;
+  outline-color: @hc_orange;
+  box-shadow: none;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
 }
 
-.wordmark { font-size: 46px; font-weight: 800; color: @hc_fg; letter-spacing: -1px; }
-.tagline { font-size: 14px; color: @hc_dim; }
-.caption { font-size: 12px; color: @hc_dim; }
-.caption-hi { color: @hc_orange; font-weight: 700; }
+window, window.background, .hc-window { background-color: @hc_bg; color: @hc_fg; }
+window.csd { border-radius: 10px; }
+selection, text selection { background-color: @hc_orange; color: @hc_bg; }
 
-headerbar { box-shadow: none; border-bottom: 1px solid @hc_line; }
-viewswitcher button { border-radius: 8px; }
-viewswitcher button:checked { background-color: @hc_tile; }
-
-.play {
-  background-image: none;
-  background-color: @hc_orange;
-  color: #0b0b0c;
-  font-weight: 800;
-  font-size: 20px;
-  border-radius: 12px;
-  padding: 14px 44px;
-  min-height: 34px;
+/* Title bar */
+.titlebar-hc { background-color: @hc_rail; border-bottom: 1px solid @hc_line; min-height: 38px; }
+.titlebar-hc .brand { font-size: 11px; font-weight: 800; letter-spacing: 3px; color: @hc_dim; }
+.wm-button {
+  background: none; border: none; border-radius: 3px;
+  min-width: 26px; min-height: 22px; padding: 0; color: @hc_dim; font-size: 13px;
 }
-.play:hover { background-color: @hc_orange_hi; }
-.play:active { background-color: @hc_peach; }
-.play.running { background-color: @hc_tile_hi; color: @hc_fg; }
+.wm-button:hover { background-color: @hc_tile_hi; color: @hc_fg; }
+.wm-button.close:hover { background-color: @hc_orange; color: @hc_bg; }
 
-.quiet {
-  background-image: none;
-  background-color: @hc_tile;
-  color: @hc_fg;
-  border-radius: 10px;
-  padding: 8px 18px;
+/* Rail */
+.rail { background-color: @hc_rail; border-right: 1px solid @hc_line; padding: 22px 0 18px 0; }
+.nav {
+  background: none; border: none; border-radius: 0;
+  padding: 11px 22px; color: @hc_dim; font-size: 13px; font-weight: 700; letter-spacing: 2px;
 }
-.quiet:hover { background-color: @hc_tile_hi; }
+.nav:hover { color: @hc_fg; background-color: @hc_tile; }
+.nav:checked { color: @hc_fg; background-color: @hc_tile; box-shadow: inset 4px 0 0 @hc_orange; }
+.nav .marker { min-width: 8px; min-height: 8px; border-radius: 2px; background-color: @hc_line; }
+.nav:checked .marker { background-color: @hc_orange; }
+.rail-foot { font-size: 11px; color: @hc_faint; }
 
-.chip {
-  background-color: @hc_tile;
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 12px;
-  color: @hc_dim;
+/* Type */
+.wordmark { font-size: 52px; font-weight: 800; letter-spacing: -2px; color: @hc_fg; }
+.tagline { font-size: 13px; color: @hc_dim; }
+.page-title { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; color: @hc_fg; }
+.kicker { font-size: 11px; font-weight: 800; letter-spacing: 3px; color: @hc_orange; }
+.dim { color: @hc_dim; }
+.faint { color: @hc_faint; }
+.small { font-size: 11px; }
+.body { font-size: 13px; color: @hc_dim; }
+
+/* Tiles */
+.tile { background-color: @hc_tile; border-radius: 6px; padding: 14px 16px; }
+.tile .tile-label { font-size: 10px; font-weight: 800; letter-spacing: 2px; color: @hc_faint; }
+.tile .tile-value { font-size: 15px; font-weight: 700; color: @hc_fg; }
+.tile .tile-value.hi { color: @hc_orange; }
+.tile .tile-value.warn { color: @hc_peach; }
+.tile.big .tile-value { font-size: 30px; font-weight: 800; }
+
+/* Buttons */
+button.primary {
+  background-image: none; background-color: @hc_orange; color: @hc_bg;
+  border: none; border-radius: 6px; padding: 16px 34px;
+  font-size: 16px; font-weight: 800; letter-spacing: 3px;
 }
-.chip.ok { color: @hc_fg; }
-.chip.warn { color: @hc_peach; }
+button.primary:hover { background-color: @hc_orange_hi; }
+button.primary:active { background-color: @hc_peach; }
+button.primary.running { background-color: @hc_tile_hi; color: @hc_fg; box-shadow: inset 0 0 0 1px @hc_orange; }
+button.ghost {
+  background-image: none; background-color: transparent; color: @hc_fg;
+  border: 1px solid @hc_line; border-radius: 6px; padding: 10px 18px;
+  font-size: 12px; font-weight: 700; letter-spacing: 2px;
+}
+button.ghost:hover { border-color: @hc_orange; color: @hc_orange; }
+button.ghost:disabled { color: @hc_faint; border-color: @hc_line; }
+button.step {
+  background: none; border: none; border-radius: 3px; min-width: 24px; padding: 2px 6px;
+  color: @hc_dim; font-weight: 800;
+}
+button.step:hover { color: @hc_orange; background-color: @hc_tile_hi; }
+.step-value { font-size: 12px; font-weight: 700; color: @hc_fg; min-width: 128px; }
+.step-value.default { color: @hc_faint; }
 
-.stat { background-color: @hc_tile; border-radius: 12px; padding: 16px 18px; }
-.stat-value { font-size: 28px; font-weight: 800; color: @hc_fg; }
-.stat-value.hi { color: @hc_orange; }
-.stat-label { font-size: 12px; color: @hc_dim; }
+/* Settings */
+.group-title { font-size: 11px; font-weight: 800; letter-spacing: 3px; color: @hc_orange; margin-top: 18px; }
+.setting { padding: 12px 4px; border-bottom: 1px solid @hc_line; }
+.setting:hover { background-color: rgba(255, 255, 255, 0.015); }
+.setting-name { font-size: 13px; font-weight: 700; color: @hc_fg; }
+.setting-key { font-size: 10px; color: @hc_faint; }
+.setting-text { font-size: 11px; color: @hc_dim; }
 
-.console-panel { background-color: #070708; border-top: 1px solid @hc_line; }
-.console { font-size: 12px; color: #cfc9c2; background-color: transparent; }
-.console text { background-color: transparent; }
-.console-title { font-size: 12px; color: @hc_dim; }
+switch {
+  background-color: @hc_tile_hi; border: none; border-radius: 3px;
+  min-width: 40px; min-height: 20px; padding: 2px;
+}
+switch:checked { background-color: @hc_orange; }
+switch slider { background-color: @hc_dim; border: none; border-radius: 2px; min-width: 16px; min-height: 16px; }
+switch:checked slider { background-color: @hc_bg; }
 
-preferencespage, preferencesgroup { background-color: transparent; }
-list.boxed-list { background-color: @hc_tile; border-radius: 12px; }
-row { background-color: transparent; }
-row:hover { background-color: @hc_tile_hi; }
+entry.search {
+  background-color: @hc_tile; color: @hc_fg; border: 1px solid @hc_line; border-radius: 6px;
+  padding: 8px 12px; min-height: 22px; font-size: 13px;
+}
+entry.search:focus-within { border-color: @hc_orange; }
+
+scrollbar { background: none; border: none; }
+scrollbar slider { background-color: @hc_line; border-radius: 3px; min-width: 6px; min-height: 6px; }
+scrollbar slider:hover { background-color: @hc_faint; }
+
+/* Console */
+.console-panel { background-color: #060607; border-top: 1px solid @hc_line; }
+.console-title { font-size: 11px; font-weight: 800; letter-spacing: 2px; color: @hc_dim; }
+textview.console, textview.console text { background-color: transparent; color: #cfc9c2; font-size: 12px; }
+
+/* Toast */
+.toast { background-color: @hc_tile_hi; color: @hc_fg; border-radius: 6px; padding: 10px 16px; font-size: 12px;
+         box-shadow: inset 4px 0 0 @hc_orange; }

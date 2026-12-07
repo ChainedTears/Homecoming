@@ -167,7 +167,7 @@ fi
 
 # --- The launcher window, in the applications menu ----------------------------------------
 if [ -f "$dir/tools/launcher/homecoming_gui.py" ] &&
-   python3 -c "import gi; gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')" 2>/dev/null; then
+   python3 -c "import gi; gi.require_version('Gtk', '4.0')" 2>/dev/null; then
   if [ -n "$(ls "${XDG_DATA_HOME:-$HOME/.local/share}"/applications/io.github.chainedtears.Homecoming.desktop 2>/dev/null)" ] ||
      { echo; ask "Add the Homecoming launcher to your applications menu?" y; }; then
     "$dir/tools/homecoming" desktop | sed 's/^/  /'

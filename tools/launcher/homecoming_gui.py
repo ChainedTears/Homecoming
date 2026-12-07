@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The Homecoming launcher: a GTK 4 / libadwaita window for playing, settings, the PortWatch Lab
-benchmark and upkeep. It drives the same scripts as the `homecoming` command (run.sh, install.sh,
-tools/native/make-programs.sh) and reads and writes run.conf the same way.
+"""The Homecoming launcher: a GTK 4 window with its own look (the banner's tiles and colours) for
+playing, settings, the PortWatch Lab benchmark and upkeep. It drives the same scripts as the
+`homecoming` command (run.sh, install.sh, tools/native/make-programs.sh) and reads and writes
+run.conf the same way.
 
 usage: homecoming gui        (or: python3 tools/launcher/homecoming_gui.py)
 """
@@ -16,9 +17,10 @@ import sys
 import gi
 
 gi.require_version("Gtk", "4.0")
-gi.require_version("Adw", "1")
+gi.require_version("Gdk", "4.0")
 gi.require_version("Graphene", "1.0")
-from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gsk, Gtk  # noqa: E402
+gi.require_version("Gsk", "4.0")
+from gi.repository import Gdk, Gio, GLib, Graphene, Gsk, Gtk  # noqa: E402
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -39,19 +41,8 @@ cli = load_cli()
 
 ORANGE = (1.0, 0.420, 0.282)
 PEACH = (1.0, 0.776, 0.541)
-TILE = (0.122, 0.122, 0.133)
-
-# The logo: 8 by 8 tiles. o orange, p peach, . dark.
-LOGO = [
-    "...oo...",
-    "..oooo..",
-    ".oooooo.",
-    "oooooooo",
-    ".oooooo.",
-    ".ooppoo.",
-    ".ooppoo.",
-    ".ooppoo.",
-]
+TILE = (0.102, 0.102, 0.114)
+LOGO = ["...oo...", "..oooo..", ".oooooo.", "oooooooo", ".oooooo.", ".ooppoo.", ".ooppoo.", ".ooppoo."]
 
 
 def rounded(cr, x, y, w, h, r):
@@ -75,8 +66,7 @@ def draw_logo(area, cr, width, height):
 
 
 def native_count():
-    values = cli.current()
-    d = values.get("VICTORY_NATIVE_CS_DIR", "")
+    d = cli.current().get("VICTORY_NATIVE_CS_DIR", "")
     if not d or d == "0":
         return 0
     try:
@@ -86,18 +76,47 @@ def native_count():
         return 0
 
 
+def strip_on(r, c, share):
+    h = hashlib.blake2b(f"{r},{c}".encode(), digest_size=2).digest()
+    return int.from_bytes(h, "big") / 65535 < share
+
+
 def draw_strip(area, cr, width, height):
     """The banner's strip: one tile a program, lit where it runs natively (a fixed pattern)."""
-    rows, size, gap = 6, 14.0, 4.0
+    rows, size, gap = 6, 12.0, 4.0
     cols = max(1, int((width + gap) // (size + gap)))
-    lit = native_count() or 651
-    share = lit / 2682
+    share = (native_count() or 651) / 2682
     for r in range(rows):
         for c in range(cols):
-            h = hashlib.blake2b(f"{r},{c}".encode(), digest_size=2).digest()
-            on = int.from_bytes(h, "big") / 65535 < share
-            cr.set_source_rgb(*(ORANGE if on else TILE))
-            rounded(cr, c * (size + gap), r * (size + gap), size, size, 3)
+            cr.set_source_rgb(*(ORANGE if strip_on(r, c, share) else TILE))
+            rounded(cr, c * (size + gap), r * (size + gap), size, size, 2.5)
+            cr.fill()
+
+
+class Sweep(Gtk.DrawingArea):
+    """A row of tiles with a lit band running across it while something runs."""
+
+    def __init__(self):
+        super().__init__(content_height=6, hexpand=True)
+        self.running = False
+        self.phase = 0.0
+        self.set_draw_func(self.draw)
+        self.add_tick_callback(self.tick)
+
+    def tick(self, widget, clock):
+        if self.running:
+            self.phase = (clock.get_frame_time() / 1e6) % 2.0
+            self.queue_draw()
+        return GLib.SOURCE_CONTINUE
+
+    def draw(self, area, cr, width, height):
+        size, gap = 6.0, 3.0
+        cols = max(1, int((width + gap) // (size + gap)))
+        head = self.phase / 2.0 * (cols + 12) - 6
+        for c in range(cols):
+            lit = self.running and 0 <= head - c < 6
+            cr.set_source_rgb(*(ORANGE if lit else TILE))
+            rounded(cr, c * (size + gap), 0, size, size, 1.5)
             cr.fill()
 
 
@@ -105,7 +124,7 @@ class Task:
     """A script run with its output in the console; one at a time."""
 
     def __init__(self, window, title, argv, done=None):
-        self.window, self.title, self.done = window, title, done
+        self.window, self.title, self.argv, self.done = window, title, argv, done
         launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE)
         launcher.set_cwd(ROOT)
         self.proc = launcher.spawnv(argv)
@@ -134,179 +153,300 @@ class Task:
         self.proc.send_signal(15)
 
 
-class Window(Adw.ApplicationWindow):
+def label(text, *classes, xalign=0.0, **kw):
+    return Gtk.Label(label=text, xalign=xalign, css_classes=list(classes), **kw)
+
+
+def tile(name, value, *value_classes, big=False):
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, css_classes=["tile"] + (["big"] if big else []))
+    box.append(label(name.upper(), "tile-label"))
+    v = label(value, "tile-value", *value_classes, ellipsize=3)
+    box.append(v)
+    box.value = v
+    return box
+
+
+class Stepper(Gtk.Box):
+    """‹ value ›: cycles through a setting's values, the first being its default."""
+
+    def __init__(self, values, index, on_change):
+        super().__init__(spacing=2, valign=Gtk.Align.CENTER)
+        self.values, self.index, self.on_change = values, index, on_change
+        left = Gtk.Button(label="‹", css_classes=["step"])
+        right = Gtk.Button(label="›", css_classes=["step"])
+        self.text = label("", "step-value", xalign=0.5)
+        left.connect("clicked", lambda *_: self.move(-1))
+        right.connect("clicked", lambda *_: self.move(1))
+        self.append(left)
+        self.append(self.text)
+        self.append(right)
+        self.show_value()
+
+    def show_value(self):
+        self.text.set_label(self.values[self.index])
+        (self.text.add_css_class if self.index == 0 else self.text.remove_css_class)("default")
+
+    def move(self, step):
+        self.index = (self.index + step) % len(self.values)
+        self.show_value()
+        self.on_change(self.index)
+
+
+class Window(Gtk.ApplicationWindow):
+    PAGES = [("play", "PLAY"), ("settings", "SETTINGS"), ("lab", "LAB"), ("tools", "TOOLS")]
+
     def __init__(self, app):
-        super().__init__(application=app, title="Homecoming")
-        self.set_default_size(1040, 700)
+        super().__init__(application=app, title="Homecoming", css_classes=["hc-window"])
+        self.set_default_size(1100, 720)
         self.task = None
+        self.set_titlebar(self.titlebar())
 
-        view = Adw.ToolbarView()
-        header = Adw.HeaderBar()
-        self.stack = Adw.ViewStack()
-        switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
-        header.set_title_widget(switcher)
-        view.add_top_bar(header)
-
-        self.stack.add_titled_with_icon(self.page_home(), "home", "Play", "media-playback-start-symbolic")
-        self.stack.add_titled_with_icon(self.page_settings(), "settings", "Settings", "emblem-system-symbolic")
-        self.stack.add_titled_with_icon(self.page_lab(), "lab", "Lab", "utilities-system-monitor-symbolic")
-        self.stack.add_titled_with_icon(self.page_tools(), "tools", "Tools", "preferences-other-symbolic")
-
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.stack.set_vexpand(True)
-        body.append(self.stack)
-        body.append(self.console_panel())
-        self.toasts = Adw.ToastOverlay(child=body)
-        view.set_content(self.toasts)
-        self.set_content(view)
+        overlay = Gtk.Overlay()
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        main = Gtk.Box(vexpand=True)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=160, hexpand=True)
+        # Play, Lab and Tools scroll when the window is short; Settings has its own list scroller.
+        self.stack.add_named(self.scrolling(self.page_play()), "play")
+        self.stack.add_named(self.page_settings(), "settings")
+        self.stack.add_named(self.scrolling(self.page_lab()), "lab")
+        self.stack.add_named(self.scrolling(self.page_tools()), "tools")
+        main.append(self.rail())
+        main.append(self.stack)
+        outer.append(main)
+        outer.append(self.console_panel())
+        overlay.set_child(outer)
+        overlay.add_overlay(self.toast_area())
+        self.set_child(overlay)
         self.refresh()
 
-    # --- Play --------------------------------------------------------------------------------
-    def page_home(self):
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=28, margin_top=40, margin_bottom=28,
-                       margin_start=48, margin_end=48)
-        page.add_css_class("hc-root")
+    # --- Frame -----------------------------------------------------------------------------------
+    def titlebar(self):
+        handle = Gtk.WindowHandle()
+        bar = Gtk.CenterBox(css_classes=["titlebar-hc"])
+        bar.set_center_widget(label("HOMECOMING", "brand", xalign=0.5))
+        buttons = Gtk.Box(spacing=4, margin_end=10, valign=Gtk.Align.CENTER)
+        for text, cls, act in (("—", "min", lambda *_: self.minimize()),
+                               ("□", "max", lambda *_: self.unmaximize() if self.is_maximized() else self.maximize()),
+                               ("✕", "close", lambda *_: self.close())):
+            b = Gtk.Button(label=text, css_classes=["wm-button", cls])
+            b.connect("clicked", act)
+            buttons.append(b)
+        bar.set_end_widget(buttons)
+        handle.set_child(bar)
+        return handle
 
-        top = Gtk.Box(spacing=28)
-        logo = Gtk.DrawingArea(content_width=132, content_height=132)
+    def rail(self):
+        rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, css_classes=["rail"], width_request=210)
+        logo = Gtk.DrawingArea(content_width=44, content_height=44, margin_start=22, margin_bottom=26,
+                               halign=Gtk.Align.START)
         logo.set_draw_func(draw_logo)
-        top.append(logo)
-        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER)
-        words.append(Gtk.Label(label="homecoming", xalign=0, css_classes=["wordmark"]))
-        words.append(Gtk.Label(label="Console GPU code, back on native silicon. Linux · AMD · RDNA 3.5",
-                               xalign=0, css_classes=["tagline"], wrap=True))
-        self.version_label = Gtk.Label(xalign=0, css_classes=["caption"])
-        words.append(self.version_label)
-        top.append(words)
-        page.append(top)
+        rail.append(logo)
+        self.nav = {}
+        first = None
+        for name, text in self.PAGES:
+            content = Gtk.Box(spacing=14)
+            content.append(Gtk.Box(css_classes=["marker"], valign=Gtk.Align.CENTER))
+            content.append(label(text))
+            button = Gtk.ToggleButton(child=content, css_classes=["nav"])
+            if first:
+                button.set_group(first)
+            first = first or button
+            button.connect("toggled", self.on_nav, name)
+            rail.append(button)
+            self.nav[name] = button
+        rail.append(Gtk.Box(vexpand=True))
+        self.rail_version = label("", "rail-foot", margin_start=22, margin_end=12, ellipsize=3)
+        self.rail_native = label("", "rail-foot", margin_start=22, use_markup=True)
+        rail.append(self.rail_native)
+        rail.append(self.rail_version)
+        first.set_active(True)
+        return rail
 
-        self.chips = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=8, row_spacing=8,
-                                 max_children_per_line=6)
-        page.append(self.chips)
+    def on_nav(self, button, name):
+        if button.get_active():
+            self.stack.set_visible_child_name(name)
 
-        actions = Gtk.Box(spacing=12)
-        self.play_button = Gtk.Button(label="Play", css_classes=["play"])
+    def go(self, name):
+        self.nav[name].set_active(True)
+
+    @staticmethod
+    def scrolling(page):
+        return Gtk.ScrolledWindow(child=page, hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+
+    def page_box(self):
+        return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22, margin_top=40, margin_bottom=30,
+                       margin_start=52, margin_end=52)
+
+    # --- Play --------------------------------------------------------------------------------------
+    def page_play(self):
+        page = self.page_box()
+        page.append(label("XBOX SERIES  ·  LINUX  ·  AMD", "kicker"))
+        page.append(label("homecoming", "wordmark"))
+        page.append(label("Console GPU code, back on native silicon.", "tagline"))
+
+        grid = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True, margin_top=8)
+        self.t_game = tile("game", "")
+        self.t_preset = tile("preset", "")
+        self.t_native = tile("native compute", "")
+        self.t_output = tile("output", "")
+        for i, t in enumerate((self.t_game, self.t_preset, self.t_native, self.t_output)):
+            grid.attach(t, i, 0, 1, 1)
+        page.append(grid)
+
+        actions = Gtk.Box(spacing=12, margin_top=6)
+        self.play_button = Gtk.Button(label="▶  PLAY", css_classes=["primary"])
         self.play_button.connect("clicked", self.on_play)
         actions.append(self.play_button)
-        shaders = Gtk.Button(label="Prepare shaders", css_classes=["quiet"], valign=Gtk.Align.CENTER)
-        shaders.connect("clicked", lambda *_: self.start("Preparing shaders", ["./run.sh", "shaders"]))
+        shaders = Gtk.Button(label="PREPARE SHADERS", css_classes=["ghost"], valign=Gtk.Align.CENTER)
+        shaders.connect("clicked", lambda *_: self.start("PREPARING SHADERS", ["./run.sh", "shaders"]))
         actions.append(shaders)
         page.append(actions)
 
-        spacer = Gtk.Box(vexpand=True)
-        page.append(spacer)
-        strip = Gtk.DrawingArea(content_height=6 * 18, hexpand=True)
+        page.append(Gtk.Box(vexpand=True))
+        strip = Gtk.DrawingArea(content_height=6 * 16, hexpand=True)
         strip.set_draw_func(draw_strip)
         self.strip = strip
         page.append(strip)
         caption = Gtk.Box()
-        self.strip_left = Gtk.Label(xalign=0, css_classes=["caption"], hexpand=True, use_markup=True)
+        self.strip_left = label("", "small", "dim", hexpand=True, use_markup=True)
         caption.append(self.strip_left)
-        caption.append(Gtk.Label(label="the rest: translated, as in VIctory xmem", css_classes=["caption"]))
+        caption.append(label("the rest: translated, as in VIctory xmem", "small", "faint"))
         page.append(caption)
         return page
 
-    def chip(self, text, kind=""):
-        label = Gtk.Label(label=text, css_classes=["chip"] + ([kind] if kind else []))
-        self.chips.append(label)
-
     def refresh(self):
         values = cli.current()
-        self.version_label.set_label(f"Homecoming {cli.version()}")
-        while (child := self.chips.get_first_child()) is not None:
-            self.chips.remove(child)
         game = values.get("GAME", "")
         if game and os.path.isfile(os.path.join(game, "game_scarlett_master.exe")):
-            self.chip(f"game  {os.path.basename(game.rstrip('/')) or game}", "ok")
+            self.t_game.value.set_label(os.path.basename(game.rstrip("/")) or game)
+            self.t_game.value.remove_css_class("warn")
         else:
-            self.chip("game folder not set: Tools", "warn")
-        self.chip(f"preset  {values.get('VICTORY_PRESET') or 'default'}", "ok")
+            self.t_game.value.set_label("not set · TOOLS")
+            self.t_game.value.add_css_class("warn")
+        self.t_preset.value.set_label(values.get("VICTORY_PRESET") or "default")
         n = native_count()
-        self.chip(f"native compute  {f'on, {n} programs' if n else 'off'}", "ok" if n else "")
-        self.chip(f"output  {values.get('VICTORY_OUTPUT') or 'default'}", "ok")
+        self.t_native.value.set_label(f"{n} programs" if n else "off")
+        (self.t_native.value.add_css_class if n else self.t_native.value.remove_css_class)("hi")
+        self.t_output.value.set_label(values.get("VICTORY_OUTPUT") or "default")
         self.strip_left.set_markup(
             f"<span foreground='#ff6b48' weight='bold'>{n or 651}</span> of 2,682 compute programs "
-            f"{'run native' if n else 'can run native (Tools)'}")
+            f"{'run native' if n else 'can run native · TOOLS'}")
+        self.rail_version.set_label(cli.version().replace("source checkout", "checkout").split(" (")[0])
+        self.rail_native.set_markup(f"<span foreground='#ff6b48'>■</span> {n or 0} native")
         self.strip.queue_draw()
 
     def on_play(self, *_):
         if self.task:
             self.task.stop()
             return
-        self.start("Playing", ["./run.sh", "play"])
+        self.start("PLAYING", ["./run.sh", "play"])
 
-    # --- Settings ------------------------------------------------------------------------------
+    # --- Settings ------------------------------------------------------------------------------------
     def page_settings(self):
-        page = Adw.PreferencesPage()
+        page = self.page_box()
+        page.set_spacing(14)
+        head = Gtk.Box(spacing=16)
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, hexpand=True)
+        titles.append(label("CONFIGURE", "kicker"))
+        titles.append(label("Settings", "page-title"))
+        head.append(titles)
+        self.search = Gtk.SearchEntry(placeholder_text="search settings", css_classes=["search"],
+                                      valign=Gtk.Align.END, width_request=280)
+        self.search.connect("search-changed", self.on_search)
+        head.append(self.search)
+        page.append(head)
+        page.append(label("The same list as the in-game menu (F1). Changes apply at the next start.", "body"))
+
+        scroller = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_end=12)
         values = cli.current()
-        groups = {}
-        for group, name, label, choices, default, text in cli.settings_list():
-            if group not in groups:
-                groups[group] = Adw.PreferencesGroup(title=group)
-                page.add(groups[group])
-            subtitle = text[:160] + ("…" if len(text) > 160 else "")
+        self.setting_rows = []
+        group_head = None
+        for group, name, text_label, choices, default, text in cli.settings_list():
+            if group != group_head:
+                group_head = group
+                head_label = label(group.upper(), "group-title")
+                body.append(head_label)
+                self.setting_rows.append((head_label, group, ""))
+            row = Gtk.Box(spacing=18, css_classes=["setting"])
+            words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, hexpand=True)
+            top = Gtk.Box(spacing=10)
+            top.append(label(text_label, "setting-name"))
+            top.append(label(name, "setting-key"))
+            words.append(top)
+            if text:
+                words.append(label(text, "setting-text", wrap=True, max_width_chars=90, lines=2, ellipsize=3))
+            row.append(words)
             current = values.get(name)
             if choices == ["0", "1"]:
-                row = Adw.SwitchRow(title=label, subtitle=subtitle, use_markup=False)
-                row.set_active((current if current is not None else default) == "1")
-                row.connect("notify::active", self.on_switch, name)
+                switch = Gtk.Switch(valign=Gtk.Align.CENTER, active=(current if current is not None else default) == "1")
+                switch.connect("notify::active", self.on_switch, name)
+                row.append(switch)
             else:
-                items = [f"Default{f' ({default})' if default else ''}"] + choices
+                items = [f"default{f' · {default}' if default else ''}"] + choices
                 if current and current not in choices:
                     items.append(current)
-                row = Adw.ComboRow(title=label, subtitle=subtitle, use_markup=False,
-                                   model=Gtk.StringList.new(items))
-                row.set_selected(items.index(current) if current in items else 0)
-                row.connect("notify::selected", self.on_combo, name, items)
-            row.set_subtitle_lines(2)
-            groups[group].add(row)
+                index = items.index(current) if current in items else 0
+                row.append(Stepper(items, index, lambda i, n=name, it=items: self.on_step(n, it, i)))
+            body.append(row)
+            self.setting_rows.append((row, group, f"{text_label} {name} {text}".lower()))
+        scroller.set_child(body)
+        page.append(scroller)
         return page
 
-    def on_switch(self, row, _pspec, name):
-        cli.set_conf(name, "1" if row.get_active() else "0")
+    def on_search(self, entry):
+        q = entry.get_text().strip().lower()
+        shown = set()
+        for widget, group, hay in self.setting_rows:
+            if hay:
+                visible = not q or q in hay
+                widget.set_visible(visible)
+                if visible:
+                    shown.add(group)
+        for widget, group, hay in self.setting_rows:
+            if not hay:
+                widget.set_visible(not q or group in shown)
+
+    def on_switch(self, switch, _pspec, name):
+        cli.set_conf(name, "1" if switch.get_active() else "0")
         self.refresh()
 
-    def on_combo(self, row, _pspec, name, items):
-        i = row.get_selected()
-        cli.set_conf(name, None if i == 0 else items[i])
+    def on_step(self, name, items, index):
+        cli.set_conf(name, None if index == 0 else items[index])
         self.refresh()
 
-    # --- Lab -------------------------------------------------------------------------------------
+    # --- Lab ---------------------------------------------------------------------------------------------
     def page_lab(self):
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20, margin_top=36, margin_bottom=24,
-                       margin_start=48, margin_end=48)
-        page.append(Gtk.Label(label="PortWatch Lab benchmark", xalign=0, css_classes=["title-1"]))
-        page.append(Gtk.Label(
-            label="1440p rendered, FSR 4 Quality to a 4K output, ray tracing on, no frame generation. "
-                  "The game closes itself when the time is up and writes the form's answers and a 4K screenshot. "
-                  "Play once first: a brand-new profile stops at the game's first-start screens.",
-            xalign=0, wrap=True, css_classes=["dim-label"]))
-        row = Gtk.Box(spacing=12)
-        self.minutes = Gtk.SpinButton.new_with_range(2, 30, 1)
-        self.minutes.set_value(5)
-        row.append(Gtk.Label(label="Minutes"))
-        row.append(self.minutes)
-        run = Gtk.Button(label="Run the benchmark", css_classes=["play"])
+        page = self.page_box()
+        page.append(label("PORTWATCH LAB", "kicker"))
+        page.append(label("Benchmark", "page-title"))
+        page.append(label(
+            "1440p rendered, FSR 4 Quality to a 4K output, ray tracing on, no frame generation. The game "
+            "closes itself when the time is up and writes the form's answers and a 4K screenshot. Play once "
+            "first: a brand-new profile stops at the game's first-start screens.", "body", wrap=True))
+        row = Gtk.Box(spacing=14, margin_top=4)
+        self.minutes = 5
+        minutes = [f"{m} min" for m in range(2, 31)]
+        row.append(Stepper(minutes, 3, lambda i: setattr(self, "minutes", i + 2)))
+        run = Gtk.Button(label="▶  RUN BENCHMARK", css_classes=["primary"])
         run.connect("clicked", self.on_bench)
         row.append(run)
         page.append(row)
 
-        self.stats = Gtk.Box(spacing=12, homogeneous=True)
+        self.stats = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True, margin_top=10)
         page.append(self.stats)
-        self.lab_note = Gtk.Label(xalign=0, wrap=True, css_classes=["caption"], selectable=True)
+        self.lab_note = label("", "small", "dim", wrap=True, selectable=True)
         page.append(self.lab_note)
-        buttons = Gtk.Box(spacing=12)
-        self.open_results = Gtk.Button(label="Open the results folder", css_classes=["quiet"], sensitive=False)
+        self.open_results = Gtk.Button(label="OPEN RESULTS FOLDER", css_classes=["ghost"], halign=Gtk.Align.START,
+                                       sensitive=False)
         self.open_results.connect("clicked", self.on_open_results)
-        buttons.append(self.open_results)
-        page.append(buttons)
+        page.append(self.open_results)
         self.show_last_bench()
         return page
 
     def on_bench(self, *_):
-        minutes = int(self.minutes.get_value())
-        self.start(f"Lab benchmark, {minutes} min",
-                   ["./run.sh", "play", "VICTORY_BENCH=rt", f"VICTORY_BENCH_MINUTES={minutes}"],
+        self.start(f"LAB BENCHMARK · {self.minutes} MIN",
+                   ["./run.sh", "play", "VICTORY_BENCH=rt", f"VICTORY_BENCH_MINUTES={self.minutes}"],
                    done=lambda code: self.show_last_bench())
 
     def show_last_bench(self):
@@ -324,57 +464,63 @@ class Window(Adw.ApplicationWindow):
             m = re.search(rf"^{key}:\s*(\S+)", text, re.M)
             return m.group(1) if m else "–"
 
-        for value, label, hi in ((get("Average"), "average fps", True), (get(r"1% low"), "1 % low", False),
-                                 (get("Lowest"), "lowest second", False), (get("Highest"), "highest second", False)):
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=["stat"])
-            box.append(Gtk.Label(label=value, xalign=0, css_classes=["stat-value"] + (["hi"] if hi else [])))
-            box.append(Gtk.Label(label=label, xalign=0, css_classes=["stat-label"]))
-            self.stats.append(box)
+        for i, (name, value, hi) in enumerate((("average fps", get("Average"), True), ("1% low", get(r"1% low"), False),
+                                               ("lowest second", get("Lowest"), False),
+                                               ("highest second", get("Highest"), False))):
+            self.stats.attach(tile(name, value, *(["hi"] if hi else []), big=True), i, 0, 1, 1)
         when = GLib.DateTime.new_from_unix_local(int(os.path.getmtime(found[-1]))).format("%Y-%m-%d %H:%M")
         notes = re.search(r"^Notes:\s*(.+)$", text, re.M)
-        self.lab_note.set_label(f"Last run {when}.  {notes.group(1) if notes else ''}")
+        self.lab_note.set_label(f"LAST RUN {when}   {notes.group(1) if notes else ''}")
         self.open_results.set_sensitive(True)
 
     def on_open_results(self, *_):
         if self.last_bench:
             Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(self.last_bench), None)
 
-    # --- Tools -------------------------------------------------------------------------------------
+    # --- Tools ---------------------------------------------------------------------------------------------
     def page_tools(self):
-        page = Adw.PreferencesPage()
-        setup = Adw.PreferencesGroup(title="Setup")
-        self.game_row = Adw.ActionRow(title="Game folder", subtitle=cli.current().get("GAME", "not set"), use_markup=False)
-        pick = Gtk.Button(label="Choose…", valign=Gtk.Align.CENTER, css_classes=["quiet"])
-        pick.connect("clicked", self.on_pick_game)
-        self.game_row.add_suffix(pick)
-        setup.add(self.game_row)
-        for title, subtitle, argv in (
-            ("Prepare the shaders", "Once, and after a game update", ["./run.sh", "shaders"]),
-            ("Native compute", "Make the native programs from your game files (RDNA 3.5, a few minutes)",
-             ["tools/native/make-programs.sh"]),
-            ("Check this PC", "GPU, memory, system, Proton, disk", ["./install.sh", "--check"]),
-        ):
-            setup.add(self.tool_row(title, subtitle, argv))
-        page.add(setup)
+        page = self.page_box()
+        page.append(label("UPKEEP", "kicker"))
+        page.append(label("Tools", "page-title"))
+        grid = Gtk.Grid(column_spacing=12, row_spacing=12, column_homogeneous=True, margin_top=6)
 
-        upkeep = Adw.PreferencesGroup(title="Upkeep")
-        upkeep.add(self.tool_row("Update", "Download the newest release; settings, prefix, caches and saves are kept",
-                                 [sys.executable, os.path.join(ROOT, "tools", "homecoming"), "update"]))
-        logs = Adw.ActionRow(title="Logs", subtitle=os.path.join(ROOT, "local", "run"), use_markup=False)
-        open_logs = Gtk.Button(label="Open", valign=Gtk.Align.CENTER, css_classes=["quiet"])
+        game = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["tile"])
+        game.append(label("GAME FOLDER", "tile-label"))
+        self.game_path = label(cli.current().get("GAME", "not set"), "small", wrap=True)
+        game.append(self.game_path)
+        pick = Gtk.Button(label="CHOOSE…", css_classes=["ghost"], halign=Gtk.Align.START, margin_top=6)
+        pick.connect("clicked", self.on_pick_game)
+        game.append(pick)
+        grid.attach(game, 0, 0, 2, 1)
+
+        cards = (
+            ("SHADERS", "Prepare them once, and after a game update.", "PREPARE", ["./run.sh", "shaders"]),
+            ("NATIVE COMPUTE", "Make the native programs from your game files. RDNA 3.5, a few minutes.", "MAKE",
+             ["tools/native/make-programs.sh"]),
+            ("THIS PC", "Check the GPU, memory, system, Proton and disk.", "CHECK", ["./install.sh", "--check"]),
+            ("UPDATE", "The newest release. Settings, prefix, caches and saves are kept.", "UPDATE",
+             [sys.executable, os.path.join(ROOT, "tools", "homecoming"), "update"]),
+        )
+        for i, (title, text, action, argv) in enumerate(cards):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["tile"])
+            card.append(label(title, "tile-label"))
+            card.append(label(text, "small", "dim", wrap=True, yalign=0))
+            card.append(Gtk.Box(vexpand=True))
+            b = Gtk.Button(label=action, css_classes=["ghost"], halign=Gtk.Align.START)
+            b.connect("clicked", lambda *_, t=title, a=argv: self.start(t, a, done=lambda code: self.refresh()))
+            card.append(b)
+            grid.attach(card, i % 2, 1 + i // 2, 1, 1)
+
+        logs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["tile"])
+        logs.append(label("LOGS", "tile-label"))
+        logs.append(label(os.path.join(ROOT, "local", "run"), "small", "dim", wrap=True, selectable=True))
+        open_logs = Gtk.Button(label="OPEN", css_classes=["ghost"], halign=Gtk.Align.START)
         open_logs.connect("clicked", lambda *_: Gio.AppInfo.launch_default_for_uri(
             GLib.filename_to_uri(os.path.join(ROOT, "local", "run")), None))
-        logs.add_suffix(open_logs)
-        upkeep.add(logs)
-        page.add(upkeep)
+        logs.append(open_logs)
+        grid.attach(logs, 0, 3, 2, 1)
+        page.append(grid)
         return page
-
-    def tool_row(self, title, subtitle, argv):
-        row = Adw.ActionRow(title=title, subtitle=subtitle, use_markup=False)
-        button = Gtk.Button(label="Run", valign=Gtk.Align.CENTER, css_classes=["quiet"])
-        button.connect("clicked", lambda *_: self.start(title, argv, done=lambda code: self.refresh()))
-        row.add_suffix(button)
-        return row
 
     def on_pick_game(self, *_):
         dialog = Gtk.FileDialog(title="Your game folder (the one with game_scarlett_master.exe)")
@@ -390,31 +536,45 @@ class Window(Adw.ApplicationWindow):
             self.toast(f"No game_scarlett_master.exe in {path}")
             return
         cli.set_conf("GAME", path)
-        self.game_row.set_subtitle(path)
+        self.game_path.set_label(path)
         self.refresh()
 
-    # --- Console -------------------------------------------------------------------------------------
+    # --- Console and toasts ---------------------------------------------------------------------------------
     def console_panel(self):
-        self.revealer = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP)
+        self.revealer = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP, transition_duration=180)
         panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["console-panel"])
-        bar = Gtk.Box(spacing=12, margin_top=10, margin_bottom=6, margin_start=20, margin_end=20)
-        self.console_title = Gtk.Label(xalign=0, hexpand=True, css_classes=["console-title", "mono"])
+        self.sweep = Sweep()
+        panel.append(self.sweep)
+        bar = Gtk.Box(spacing=10, margin_top=8, margin_bottom=4, margin_start=22, margin_end=14)
+        self.console_title = label("", "console-title", hexpand=True)
         bar.append(self.console_title)
-        self.stop_button = Gtk.Button(label="Stop", css_classes=["quiet"])
+        self.stop_button = Gtk.Button(label="STOP", css_classes=["ghost"])
         self.stop_button.connect("clicked", lambda *_: self.task and self.task.stop())
         bar.append(self.stop_button)
-        hide = Gtk.Button(icon_name="go-down-symbolic", css_classes=["flat"])
+        hide = Gtk.Button(label="▾", css_classes=["step"])
         hide.connect("clicked", lambda *_: self.revealer.set_reveal_child(False))
         bar.append(hide)
         panel.append(bar)
-        scroller = Gtk.ScrolledWindow(min_content_height=190, max_content_height=190)
-        self.console = Gtk.TextView(editable=False, monospace=True, cursor_visible=False,
-                                    css_classes=["console"], left_margin=20, right_margin=20, bottom_margin=12)
-        scroller.set_child(self.console)
-        self.scroller = scroller
-        panel.append(scroller)
+        self.scroller = Gtk.ScrolledWindow(min_content_height=200, max_content_height=200)
+        self.console = Gtk.TextView(editable=False, monospace=True, cursor_visible=False, css_classes=["console"],
+                                    left_margin=22, right_margin=22, bottom_margin=12)
+        self.scroller.set_child(self.console)
+        panel.append(self.scroller)
         self.revealer.set_child(panel)
         return self.revealer
+
+    def toast_area(self):
+        self.toast_revealer = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.CROSSFADE,
+                                           halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=16)
+        self.toast_label = label("", "toast")
+        self.toast_revealer.set_child(self.toast_label)
+        self.toast_revealer.set_can_target(False)
+        return self.toast_revealer
+
+    def toast(self, text):
+        self.toast_label.set_label(text)
+        self.toast_revealer.set_reveal_child(True)
+        GLib.timeout_add(3200, lambda: self.toast_revealer.set_reveal_child(False) or False)
 
     def console_append(self, line):
         buf = self.console.get_buffer()
@@ -422,14 +582,14 @@ class Window(Adw.ApplicationWindow):
         if buf.get_line_count() > 4000:
             buf.delete(buf.get_start_iter(), buf.get_iter_at_line(buf.get_line_count() - 4000)[1])
         adj = self.scroller.get_vadjustment()
-        GLib.idle_add(lambda: adj.set_value(adj.get_upper()))
+        GLib.idle_add(lambda: adj.set_value(adj.get_upper()) or False)
 
     def start(self, title, argv, done=None):
         if self.task:
             self.toast("Something is already running")
             return
         self.console.get_buffer().set_text("")
-        self.console_title.set_label(f"{title}…")
+        self.console_title.set_label(f"{title} …")
         self.revealer.set_reveal_child(True)
         self.stop_button.set_sensitive(True)
         try:
@@ -437,55 +597,45 @@ class Window(Adw.ApplicationWindow):
         except GLib.Error as e:
             self.console_append(str(e))
             return
+        self.sweep.running = True
         if argv[:2] == ["./run.sh", "play"]:
-            self.play_button.set_label("Stop")
+            self.play_button.set_label("■  STOP")
             self.play_button.add_css_class("running")
 
     def task_finished(self, task, code):
         self.task = None
-        self.console_title.set_label(f"{task.title}: {'done' if code == 0 else f'ended ({code})'}")
+        self.sweep.running = False
+        self.sweep.queue_draw()
+        self.console_title.set_label(f"{task.title} · {'DONE' if code == 0 else f'ENDED ({code})'}")
         self.stop_button.set_sensitive(False)
-        self.play_button.set_label("Play")
+        self.play_button.set_label("▶  PLAY")
         self.play_button.remove_css_class("running")
         self.refresh()
 
-    def toast(self, text):
-        self.toasts.add_toast(Adw.Toast(title=GLib.markup_escape_text(text)))
 
-
-class App(Adw.Application):
+class App(Gtk.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
         GLib.set_application_name("Homecoming")
 
     def do_startup(self):
-        Adw.Application.do_startup(self)
-        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        Gtk.Application.do_startup(self)
+        settings = Gtk.Settings.get_default()
+        if settings:
+            settings.set_property("gtk-application-prefer-dark-theme", True)
         css = Gtk.CssProvider()
         css.load_from_path(os.path.join(HERE, "style.css"))
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
-                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        icons = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
-        icons.add_search_path(os.path.join(HERE, "icons"))
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_USER)
 
     def do_activate(self):
         window = self.props.active_window or Window(self)
         window.present()
+        window.set_focus(None)
         shots = os.environ.get("HOMECOMING_GUI_SNAPSHOT")
         if shots:
-            # Tests: each page to SHOTS-<page>.png, then quit (HOMECOMING_GUI_PAGE: that page only).
-            pages = ["home", "settings", "lab", "tools"]
-            only = os.environ.get("HOMECOMING_GUI_PAGE")
-            if only:
-                window.stack.set_visible_child_name(only)
-
-                def one():
-                    snapshot(window, f"{shots}-{only}.png")
-                    self.quit()
-                    return False
-
-                GLib.timeout_add(1500, one)
-                return
+            # Tests (off-screen, e.g. in a headless gamescope): each page to SHOTS-<page>.png, then quit.
+            pages = [p for p, _ in Window.PAGES]
 
             def shoot(i=0):
                 if i:
@@ -493,8 +643,8 @@ class App(Adw.Application):
                 if i == len(pages):
                     self.quit()
                     return False
-                window.stack.set_visible_child_name(pages[i])
-                GLib.timeout_add(600, shoot, i + 1)
+                window.go(pages[i])
+                GLib.timeout_add(700, shoot, i + 1)
                 return False
 
             GLib.timeout_add(1200, shoot)
