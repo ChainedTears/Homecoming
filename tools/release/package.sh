@@ -58,7 +58,7 @@ human() { numfmt --to=iec-i --suffix=B --format=%.1f "$1" 2>/dev/null || echo "$
 # --- Allowlist 1: committed files, by path pattern (git ls-files) -------------
 SOURCE_PATTERNS=(
   README.md CREDITS.md LICENSE .victory-root
-  install.sh setup.sh env.sh run.sh run.conf.default
+  install.sh setup.sh env.sh run.sh run.conf.default tools/homecoming
   'presets/*.conf'
   config/native-compute.txt config/native-cs-qualified.txt
   tools/native/make-programs.sh tools/native/resolve.py tools/native/rdna3.py tools/native/verify.py

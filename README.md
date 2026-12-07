@@ -26,8 +26,14 @@ path is optional, and recommended on RDNA 3.5.
 > authorship are kept here in full. Homecoming is a fork of VIctory xmem. See
 > [CREDITS.md](CREDITS.md) for everyone whose work this is.
 
-**Try it:** [docs/QUICKSTART.md](docs/QUICKSTART.md) (from download to playing, and how to
-send a PortWatch Lab report). **Every measurement:** [docs/LEDGER.md](docs/LEDGER.md).
+**Try it,** in one command (it asks before it installs anything, and never downloads the game):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ChainedTears/homecoming/main/get.sh | bash
+```
+
+Step by step, and how to send a PortWatch Lab report: [docs/QUICKSTART.md](docs/QUICKSTART.md).
+**Every measurement:** [docs/LEDGER.md](docs/LEDGER.md).
 
 **Gameplay clip:** _link to come_ (game footage is never committed to this repository).
 

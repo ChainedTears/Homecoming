@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""homecoming: play, change settings and update Homecoming.
+
+usage: homecoming                 a menu of everything below
+       homecoming play [K=V ...]  play (settings after it apply to this run only)
+       homecoming settings        change settings (the in-game menu's, F1)
+       homecoming bench [MIN]     a PortWatch Lab benchmark run (default 5 minutes)
+       homecoming shaders         prepare the shaders (after a game update)
+       homecoming native          make the native compute programs (RDNA 3.5)
+       homecoming check           check this PC
+       homecoming update          update to the newest release (keeps settings and saves)
+       homecoming logs            where the logs are, and the end of the last one
+       homecoming uninstall       remove Homecoming
+       homecoming version
+"""
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+CONF = os.path.join(ROOT, "run.conf")
+DEFAULTS = os.path.join(ROOT, "run.conf.default")
+GET = "https://raw.githubusercontent.com/ChainedTears/homecoming/main/get.sh"
+
+
+def run(*args, **kw):
+    return subprocess.call(list(args), cwd=ROOT, **kw)
+
+
+def ask(prompt, default=""):
+    try:
+        answer = input(f"{prompt}{f' [{default}]' if default else ''}: ").strip()
+    except EOFError:
+        return default
+    return answer or default
+
+
+def yes(prompt, default=True):
+    answer = ask(f"{prompt} ({'Y/n' if default else 'y/N'})").lower()
+    return default if not answer else answer.startswith("y")
+
+
+def version():
+    try:
+        with open(os.path.join(ROOT, "RELEASE")) as f:
+            return dict(l.strip().split("=", 1) for l in f if "=" in l).get("version", "?")
+    except OSError:
+        out = subprocess.run(["git", "-C", ROOT, "log", "-1", "--format=%h (%cs)"], capture_output=True, text=True)
+        return f"source checkout {out.stdout.strip()}"
+
+
+# --- settings: run.conf.default says what there is, run.conf holds yours ------------------
+
+def settings_list():
+    """[(group, name, label, choices, default, description)] in run.conf.default's order."""
+    out, group, comments = [], "Other", []
+    with open(DEFAULTS) as f:
+        for line in f:
+            line = line.rstrip("\n")
+            if m := re.match(r"#\s*group:\s*(.+)", line):
+                group, comments = m.group(1).strip(), []
+            elif line.startswith("#"):
+                comments.append(line[1:].strip())
+            elif m := re.match(r"([A-Za-z0-9_]+)=(.*)", line):
+                label = next((c.split(":", 1)[1].strip() for c in comments if c.startswith("label:")), m.group(1))
+                choices = next((c.split(":", 1)[1].strip().split("|") for c in comments if c.startswith("choices:")), ["0", "1"])
+                text = " ".join(c for c in comments if not re.match(r"(label|choices|group):", c))
+                out.append((group, m.group(1), label, choices, m.group(2), text))
+                comments = []
+            else:
+                comments = []
+    return out
+
+
+def current():
+    values = {}
+    if os.path.exists(CONF):
+        with open(CONF) as f:
+            for line in f:
+                if m := re.match(r"([A-Za-z0-9_]+)=(.*)", line.strip()):
+                    v = m.group(2)
+                    try:
+                        v = shlex.split(v)[0] if v else ""
+                    except ValueError:
+                        pass
+                    values[m.group(1)] = v
+    return values
+
+
+def set_conf(name, value):
+    """As install.sh's set_conf: replace the line, or the commented one, or append; None removes it."""
+    lines = open(CONF).read().splitlines() if os.path.exists(CONF) else []
+    new = f"{name}={shlex.quote(value)}" if value is not None else None
+    done = False
+    out = []
+    for line in lines:
+        if line.startswith(f"{name}="):
+            if not done and new:
+                out.append(new)
+            done = True
+            continue
+        if not done and new and line.startswith(f"#{name}="):
+            out.append(new)
+            done = True
+            continue
+        out.append(line)
+    if not done and new:
+        out.append(new)
+    with open(CONF + ".tmp", "w") as f:
+        f.write("\n".join(out) + "\n")
+    os.replace(CONF + ".tmp", CONF)
+
+
+def settings():
+    items = settings_list()
+    groups = list(dict.fromkeys(g for g, *_ in items))
+    while True:
+        print(f"\nSettings ({CONF})")
+        for i, g in enumerate(groups, 1):
+            print(f"  {i:2}. {g}")
+        print("   q. back")
+        pick = ask("Group")
+        if pick.lower() in ("q", ""):
+            return
+        if not pick.isdigit() or not 1 <= int(pick) <= len(groups):
+            continue
+        group = groups[int(pick) - 1]
+        rows = [it for it in items if it[0] == group]
+        while True:
+            values = current()
+            print(f"\n{group}")
+            for i, (_, name, label, _, default, _) in enumerate(rows, 1):
+                shown = values.get(name, f"{default or 'unset'} (default)")
+                print(f"  {i:2}. {label:<34} {shown}")
+            print("   q. back")
+            pick = ask("Setting")
+            if pick.lower() in ("q", ""):
+                break
+            if not pick.isdigit() or not 1 <= int(pick) <= len(rows):
+                continue
+            _, name, label, choices, default, text = rows[int(pick) - 1]
+            print(f"\n{label} ({name})")
+            if text:
+                print(f"  {text}")
+            for i, c in enumerate(choices, 1):
+                print(f"  {i:2}. {c}")
+            print("   d. the default" + (f" ({default})" if default else ""))
+            print("   o. another value")
+            pick = ask("Value")
+            if pick.lower() == "d":
+                set_conf(name, None)
+            elif pick.lower() == "o":
+                set_conf(name, ask("Value"))
+            elif pick.isdigit() and 1 <= int(pick) <= len(choices):
+                set_conf(name, choices[int(pick) - 1])
+
+
+def native():
+    if run("tools/native/make-programs.sh") == 0:
+        print("Native compute is on (VICTORY_NATIVE_CS_DIR in run.conf; set it to 0 to turn it off).")
+
+
+def update():
+    sh = ["bash", "-c", f'curl -fsSL "{GET}" | bash -s -- --update --dir "{ROOT}"']
+    return subprocess.call(sh)
+
+
+def logs():
+    folder = os.path.join(ROOT, "local", "run")
+    print(f"Logs: {folder}")
+    last = os.path.join(folder, "last.log")
+    if os.path.exists(last):
+        with open(last, errors="replace") as f:
+            tail = f.readlines()[-20:]
+        print(f"The end of {last}:")
+        sys.stdout.writelines(tail)
+
+
+def uninstall():
+    if not os.path.exists(os.path.join(ROOT, "RELEASE")):
+        print("This is a source checkout: remove the folder yourself.")
+        return
+    data = os.path.join(ROOT, "local", "data")
+    if not yes(f"Remove Homecoming from {ROOT}?", default=False):
+        return
+    if os.path.isdir(data) and yes("Keep a copy of your saves first?"):
+        to = os.path.expanduser(f"~/homecoming-saves-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz")
+        with tarfile.open(to, "w:gz") as t:
+            t.add(data, arcname="data")
+        print(f"Saves kept in {to}")
+    shutil.rmtree(ROOT)
+    cmd = os.path.expanduser("~/.local/bin/homecoming")
+    if os.path.exists(cmd):
+        os.remove(cmd)
+    print("Homecoming is removed.")
+
+
+def menu():
+    entries = [
+        ("Play", lambda: run("./run.sh", "play")),
+        ("Settings", settings),
+        ("PortWatch Lab benchmark (5 minutes)", lambda: bench([])),
+        ("Prepare the shaders", lambda: run("./run.sh", "shaders")),
+        ("Native compute (RDNA 3.5): make the programs", native),
+        ("Check this PC", lambda: run("./install.sh", "--check")),
+        ("Update", update),
+        ("Logs", logs),
+        ("Uninstall", uninstall),
+    ]
+    while True:
+        print(f"\nHomecoming {version()}  ({ROOT})")
+        for i, (name, _) in enumerate(entries, 1):
+            print(f"  {i}. {name}")
+        print("  q. quit")
+        pick = ask("Choose")
+        if pick.lower() in ("q", ""):
+            return
+        if pick.isdigit() and 1 <= int(pick) <= len(entries):
+            entries[int(pick) - 1][1]()
+
+
+def bench(args):
+    minutes = args[0] if args and args[0].isdigit() else "5"
+    return run("./run.sh", "play", "VICTORY_BENCH=rt", f"VICTORY_BENCH_MINUTES={minutes}")
+
+
+def main(argv):
+    if not argv:
+        return menu()
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "play":
+        return run("./run.sh", "play", *rest)
+    if cmd == "settings":
+        return settings()
+    if cmd == "bench":
+        return bench(rest)
+    if cmd == "shaders":
+        return run("./run.sh", "shaders")
+    if cmd == "native":
+        return native()
+    if cmd == "check":
+        return run("./install.sh", "--check")
+    if cmd == "update":
+        return update()
+    if cmd == "logs":
+        return logs()
+    if cmd == "uninstall":
+        return uninstall()
+    if cmd in ("version", "--version"):
+        print(f"Homecoming {version()}")
+        return 0
+    print(__doc__)
+    return 0 if cmd in ("help", "-h", "--help") else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]) or 0)
+    except KeyboardInterrupt:
+        print()
+        sys.exit(130)

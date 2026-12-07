@@ -18,8 +18,31 @@ goes into a one-time preparation of the game's shaders and pipelines.
 
 ## 1. Get Homecoming
 
-**Release (when one is published):** download `homecoming-<version>-linux-x86_64.tar.xz`
-and its `.sha256` from the [Releases page](https://github.com/ChainedTears/Homecoming/releases),
+**One command (recommended):**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ChainedTears/homecoming/main/get.sh | bash
+```
+
+It downloads the newest release from GitHub, checks its SHA-256, puts it in
+`~/.local/share/homecoming` (it asks), and runs `install.sh` (step 2), which checks your PC
+and asks for your game folder. Then it offers a `homecoming` command and to prepare the
+shaders. Run it again, or `homecoming update`, to update: your settings, Wine prefix,
+caches and saves are kept.
+
+The `homecoming` command, once added:
+
+| | |
+|---|---|
+| `homecoming` | a menu of everything below |
+| `homecoming play` | play (`homecoming play KEY=VALUE` sets something for one run) |
+| `homecoming settings` | change settings: the same list as the in-game menu (F1) |
+| `homecoming bench` | a PortWatch Lab benchmark run |
+| `homecoming native` | make the native compute programs (RDNA 3.5) |
+| `homecoming update` / `check` / `logs` / `uninstall` | the rest |
+
+**Release by hand:** download `homecoming-<version>-linux-x86_64.tar.xz`
+and its `.sha256` from the [Releases page](https://github.com/ChainedTears/homecoming/releases),
 then:
 
 ```sh
