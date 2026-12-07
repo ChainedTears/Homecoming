@@ -385,9 +385,11 @@ def convert(p, replace=None):
         if k in getpc:
             g_off, tgt = getpc[k]
             reg = t.split()[1].rstrip(",")
-            label = f"L{tgt:x}" if tgt < end else f"D{tgt:x}"
+            # Data after the code has a label every 4 bytes; a table may start between them
+            # (16-bit tables do): its label is the word's plus the bytes into it.
+            label = f"L{tgt:x}" if tgt < end else f"D{tgt & ~3:x}" + (f"+{tgt & 3}" if tgt & 3 else "")
             if t.startswith("s_sub_u32"):
-                out.append(f"s_sub_u32 {reg}, {reg}, G{g_off:x}-{label}")
+                out.append(f"s_sub_u32 {reg}, {reg}, G{g_off:x}-({label})")
             else:
                 out.append(f"s_add_u32 {reg}, {reg}, {label}-G{g_off:x}")
             continue
@@ -444,7 +446,13 @@ def convert(p, replace=None):
 
 
 def assemble(lines, path, w64):
-    src = "\t.text\n" + "\n".join(l if l.endswith(":") else "\t" + l for l in lines) + "\n"
+    # A label used but never placed would not stop llvm-mc: the object keeps a relocation that
+    # objcopy drops, and the program reads from a wrong address. Refuse it here instead.
+    defined = {l[:-1] for l in lines if l.endswith(":")}
+    used = {u for l in lines if not l.endswith(":") for u in re.findall(r"\b[LDG][0-9a-f]+\b", l)}
+    if used - defined:
+        raise ValueError("labels used but not placed: " + " ".join(sorted(used - defined)[:8]))
+    src ="\t.text\n" + "\n".join(l if l.endswith(":") else "\t" + l for l in lines) + "\n"
     with open(path + ".s", "w") as f:
         f.write(src)
     r = subprocess.run([f"{LLVM}/llvm-mc", "-triple=amdgcn", "-mcpu=gfx1151", wave_attr(w64), "-filetype=obj",

@@ -65,6 +65,10 @@ DEBUG_EACH = sorted(DEBUG) if DEBUG and os.environ.get("NATIVE_DEBUG_EACH") == "
 # NATIVE_DEBUG_BEFORE=<offset>: also SGPRs s0-s7 as they are just before the instruction at
 # <offset>, at words 56-63.
 DEBUG_BEFORE = int(os.environ["NATIVE_DEBUG_BEFORE"], 16) if os.environ.get("NATIVE_DEBUG_BEFORE") else None
+# NATIVE_DEBUG_SLOTS=1 (with NATIVE_DEBUG_EACH=1): instead of its descriptor, each listed texture
+# load's record tag and the heap slot its places gave (0: neither place held its key), the k-th
+# listed offset at words 8 + 2k and 9 + 2k (up to 28 offsets).
+DEBUG_SLOTS = DEBUG_EACH is not None and os.environ.get("NATIVE_DEBUG_SLOTS") == "1"
 DEBUG_VGPR = None
 RECORD_TAG = int.from_bytes(b"vVIE", "little")
 PLACES_INSIDE = ((1 << 22) * 16 - 1) & ~15
@@ -222,14 +226,18 @@ def texture(d, base, imm, t, debug=False, soff=None):
         f"s_and_b32 s{c + 2}, s{c + 2}, 0x{SLOT_MASK:x}",
         f"s_cmp_eq_u32 s{d}, 0x{RECORD_TAG:08x}",
         f"s_cselect_b32 s{c + 2}, s{c + 2}, 0",
+    ]
+    if each and DEBUG_SLOTS:
+        out += dump([d, c + 2], 8 + 2 * debug[0], t)
+    out += [
         f"s_mul_i32 s{ta}, s{c + 2}, 0x{HOLES['heap_stride']:08x}",
         f"s_add_u32 s{ta}, s{ta}, 0x{HOLES['heap_lo']:08x}",
         f"s_addc_u32 s{tb}, 0x{HOLES['heap_hi']:08x}, 0",
         f"s_load_dwordx8 s[{d}:{d + 7}], s[{ta}:{tb}], 0x0",
     ]
-    if each:
+    if each and not DEBUG_SLOTS:
         out += ["s_waitcnt lgkmcnt(0)"] + dump(range(d, d + 8), 8 + 8 * debug[0], t)
-    elif debug:
+    elif debug and not each:
         out += ["s_waitcnt lgkmcnt(0)"] + dump([c + 2], 24, t) + dump(range(d, d + 8), 32, t)
     out += [f"s_cmp_lg_u32 s{ts}, 0"]
     return out
