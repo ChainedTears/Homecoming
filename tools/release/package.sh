@@ -62,7 +62,7 @@ SOURCE_PATTERNS=(
   'presets/*.conf'
   config/native-compute.txt config/native-cs-qualified.txt
   tools/native/make-programs.sh tools/native/resolve.py tools/native/rdna3.py tools/native/verify.py
-  tools/play-wine.sh tools/mute.sh tools/bench-results.sh tools/session-fps.sh tools/backup-saves.sh
+  tools/play-wine.sh tools/mute.sh tools/bench-results.sh tools/session-fps.sh tools/backup-saves.sh tools/sdk.sh
   'docs/*.md'
   'patches/*.patch'
 )
