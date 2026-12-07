@@ -1,0 +1,88 @@
+/* Homecoming launcher: the banner's palette. Near-black ground, dark tiles, orange and peach. */
+@define-color hc_bg #0b0b0c;
+@define-color hc_tile #1f1f22;
+@define-color hc_tile_hi #29292d;
+@define-color hc_line #2a2a2e;
+@define-color hc_fg #ece8e3;
+@define-color hc_dim #9c9792;
+@define-color hc_orange #ff6b48;
+@define-color hc_orange_hi #ff8463;
+@define-color hc_peach #ffc68a;
+
+@define-color window_bg_color @hc_bg;
+@define-color window_fg_color @hc_fg;
+@define-color view_bg_color @hc_bg;
+@define-color view_fg_color @hc_fg;
+@define-color headerbar_bg_color @hc_bg;
+@define-color headerbar_fg_color @hc_fg;
+@define-color headerbar_shade_color transparent;
+@define-color card_bg_color @hc_tile;
+@define-color card_fg_color @hc_fg;
+@define-color popover_bg_color #161618;
+@define-color dialog_bg_color #161618;
+@define-color accent_bg_color @hc_orange;
+@define-color accent_fg_color #0b0b0c;
+@define-color accent_color @hc_orange;
+
+window, .hc-root { background-color: @hc_bg; }
+
+.mono, .wordmark, .tagline, .caption, .stat-value, .console, .chip {
+  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", "Fira Code", "DejaVu Sans Mono", monospace;
+}
+
+.wordmark { font-size: 46px; font-weight: 800; color: @hc_fg; letter-spacing: -1px; }
+.tagline { font-size: 14px; color: @hc_dim; }
+.caption { font-size: 12px; color: @hc_dim; }
+.caption-hi { color: @hc_orange; font-weight: 700; }
+
+headerbar { box-shadow: none; border-bottom: 1px solid @hc_line; }
+viewswitcher button { border-radius: 8px; }
+viewswitcher button:checked { background-color: @hc_tile; }
+
+.play {
+  background-image: none;
+  background-color: @hc_orange;
+  color: #0b0b0c;
+  font-weight: 800;
+  font-size: 20px;
+  border-radius: 12px;
+  padding: 14px 44px;
+  min-height: 34px;
+}
+.play:hover { background-color: @hc_orange_hi; }
+.play:active { background-color: @hc_peach; }
+.play.running { background-color: @hc_tile_hi; color: @hc_fg; }
+
+.quiet {
+  background-image: none;
+  background-color: @hc_tile;
+  color: @hc_fg;
+  border-radius: 10px;
+  padding: 8px 18px;
+}
+.quiet:hover { background-color: @hc_tile_hi; }
+
+.chip {
+  background-color: @hc_tile;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: @hc_dim;
+}
+.chip.ok { color: @hc_fg; }
+.chip.warn { color: @hc_peach; }
+
+.stat { background-color: @hc_tile; border-radius: 12px; padding: 16px 18px; }
+.stat-value { font-size: 28px; font-weight: 800; color: @hc_fg; }
+.stat-value.hi { color: @hc_orange; }
+.stat-label { font-size: 12px; color: @hc_dim; }
+
+.console-panel { background-color: #070708; border-top: 1px solid @hc_line; }
+.console { font-size: 12px; color: #cfc9c2; background-color: transparent; }
+.console text { background-color: transparent; }
+.console-title { font-size: 12px; color: @hc_dim; }
+
+preferencespage, preferencesgroup { background-color: transparent; }
+list.boxed-list { background-color: @hc_tile; border-radius: 12px; }
+row { background-color: transparent; }
+row:hover { background-color: @hc_tile_hi; }

@@ -11,6 +11,8 @@ usage: homecoming                 a menu of everything below
        homecoming update          update to the newest release (keeps settings and saves)
        homecoming logs            where the logs are, and the end of the last one
        homecoming uninstall       remove Homecoming
+       homecoming gui             the launcher window (GTK 4)
+       homecoming desktop         add the launcher to your applications menu
        homecoming version
 """
 import os
@@ -84,11 +86,13 @@ def current():
             for line in f:
                 if m := re.match(r"([A-Za-z0-9_]+)=(.*)", line.strip()):
                     v = m.group(2)
+                    single = v.startswith("'")
                     try:
                         v = shlex.split(v)[0] if v else ""
                     except ValueError:
                         pass
-                    values[m.group(1)] = v
+                    # run.conf is read by bash: $HOME and the like are expanded (not in '...').
+                    values[m.group(1)] = v if single else os.path.expandvars(v)
     return values
 
 
@@ -194,10 +198,58 @@ def uninstall():
             t.add(data, arcname="data")
         print(f"Saves kept in {to}")
     shutil.rmtree(ROOT)
+    data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    for path in [os.path.join(data, "applications", f"{APP_ID}.desktop")] + [
+            os.path.join(data, "icons", "hicolor", f"{n}x{n}", "apps", f"{APP_ID}.png") for n in (48, 128, 256, 512)]:
+        if os.path.exists(path):
+            os.remove(path)
     cmd = os.path.expanduser("~/.local/bin/homecoming")
     if os.path.exists(cmd):
         os.remove(cmd)
     print("Homecoming is removed.")
+
+
+APP_ID = "io.github.chainedtears.Homecoming"
+
+
+def gtk_ready():
+    probe = "import gi; gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1'); from gi.repository import Gtk, Adw"
+    return subprocess.call([sys.executable, "-c", probe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+
+
+def gui():
+    if not gtk_ready():
+        print("The launcher needs GTK 4 and libadwaita for Python:")
+        print("  Debian/Ubuntu:  sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1")
+        print("  Fedora:         sudo dnf install python3-gobject gtk4 libadwaita")
+        print("  Arch:           sudo pacman -S python-gobject gtk4 libadwaita")
+        return 1
+    return subprocess.call([sys.executable, os.path.join(ROOT, "tools", "launcher", "homecoming_gui.py")])
+
+
+def desktop():
+    """The launcher in the applications menu: a .desktop file and the logo at the usual sizes."""
+    data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    for size in (48, 128, 256, 512):
+        src = os.path.join(ROOT, "tools", "launcher", "icons", f"homecoming-{size}.png")
+        dst = os.path.join(data, "icons", "hicolor", f"{size}x{size}", "apps", f"{APP_ID}.png")
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, dst)
+    entry = os.path.join(data, "applications", f"{APP_ID}.desktop")
+    os.makedirs(os.path.dirname(entry), exist_ok=True)
+    exe = os.path.join(ROOT, "tools", "homecoming")
+    if re.search(r'[\s"`$\\]', exe):  # the Desktop Entry spec's own quoting
+        exe = '"' + re.sub(r'(["`$\\])', r'\\\1', exe) + '"'
+    with open(entry, "w") as f:
+        f.write("[Desktop Entry]\nType=Application\nName=Homecoming\n"
+                "Comment=Xbox Series titles on Linux with an AMD GPU\n"
+                f"Exec={exe} gui\nIcon={APP_ID}\nTerminal=false\nCategories=Game;\n"
+                f"StartupWMClass={APP_ID}\n")
+    if shutil.which("update-desktop-database"):
+        subprocess.call(["update-desktop-database", os.path.dirname(entry)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(f"Added to your applications menu: {entry}")
+    return 0
 
 
 def menu():
@@ -251,6 +303,10 @@ def main(argv):
         return logs()
     if cmd == "uninstall":
         return uninstall()
+    if cmd == "gui":
+        return gui()
+    if cmd == "desktop":
+        return desktop()
     if cmd in ("version", "--version"):
         print(f"Homecoming {version()}")
         return 0
