@@ -93,6 +93,103 @@ def draw_strip(area, cr, width, height):
             cr.fill()
 
 
+def mix(a, b, t):
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+def ease_out(t):
+    t = min(max(t, 0.0), 1.0)
+    return 1 - (1 - t) ** 3
+
+
+class TileLogo(Gtk.DrawingArea):
+    """The logo; on start its tiles light up in a diagonal wave."""
+
+    def __init__(self, size, **kw):
+        super().__init__(content_width=size, content_height=size, **kw)
+        self.t = 1.0
+        self.set_draw_func(self.draw)
+
+    def intro(self):
+        self.t, self.start = 0.0, None
+        self.add_tick_callback(self.tick)
+
+    def tick(self, widget, clock):
+        now = clock.get_frame_time() / 1e6
+        self.start = self.start or now
+        self.t = (now - self.start) / 0.9
+        self.queue_draw()
+        return self.t < 1.0
+
+    def draw(self, area, cr, width, height):
+        n = 8
+        gap = max(1.0, min(width, height) / 40)
+        cell = (min(width, height) - gap * (n - 1)) / n
+        for row, line in enumerate(LOGO):
+            for col, c in enumerate(line):
+                target = ORANGE if c == "o" else PEACH if c == "p" else TILE
+                k = ease_out((self.t * 1.6 - (row + col) / 14 * 0.6) / 0.4)
+                cr.set_source_rgb(*mix(TILE, target, k))
+                rounded(cr, col * (cell + gap), row * (cell + gap), cell, cell, cell * 0.18)
+                cr.fill()
+
+
+class Strip(Gtk.DrawingArea):
+    """The banner's strip: one tile a program, lit where it runs natively. It boots in a wave
+    when first shown, and every few seconds a faint glint runs across the lit tiles."""
+
+    ROWS, SIZE, GAP = 6, 12.0, 4.0
+
+    def __init__(self):
+        super().__init__(content_height=6 * 16, hexpand=True)
+        self.boot, self.glint, self.share = 1.0, -1.0, 651 / 2682
+        self.set_draw_func(self.draw)
+        GLib.timeout_add(6500, self.start_glint)
+
+    def start_boot(self):
+        self.boot, self.boot_start = 0.0, None
+        self.add_tick_callback(self.tick_boot)
+
+    def tick_boot(self, widget, clock):
+        now = clock.get_frame_time() / 1e6
+        self.boot_start = self.boot_start or now
+        self.boot = (now - self.boot_start) / 1.1
+        self.queue_draw()
+        return self.boot < 1.0
+
+    def start_glint(self):
+        if self.get_mapped() and self.boot >= 1.0:
+            self.glint, self.glint_start = 0.0, None
+            self.add_tick_callback(self.tick_glint)
+        return GLib.SOURCE_CONTINUE
+
+    def tick_glint(self, widget, clock):
+        now = clock.get_frame_time() / 1e6
+        self.glint_start = self.glint_start or now
+        self.glint = (now - self.glint_start) / 1.6
+        self.queue_draw()
+        if self.glint >= 1.0:
+            self.glint = -1.0
+            return False
+        return True
+
+    def draw(self, area, cr, width, height):
+        size, gap = self.SIZE, self.GAP
+        cols = max(1, int((width + gap) // (size + gap)))
+        band = self.glint * (cols + 16) - 8 if self.glint >= 0 else None
+        for r in range(self.ROWS):
+            for c in range(cols):
+                on = strip_on(r, c, self.share)
+                k = ease_out((self.boot * 1.5 - c / cols) / 0.5) if on else 1.0
+                color = mix(TILE, ORANGE, k) if on else TILE
+                if band is not None:
+                    g = max(0.0, 1 - abs(c + r * 0.6 - band) / 5)
+                    color = mix(color, PEACH if on else (0.14, 0.14, 0.16), g * (0.55 if on else 0.6))
+                cr.set_source_rgb(*color)
+                rounded(cr, c * (size + gap), r * (size + gap), size, size, 2.5)
+                cr.fill()
+
+
 class Sweep(Gtk.DrawingArea):
     """A row of tiles with a lit band running across it while something runs."""
 
@@ -189,6 +286,8 @@ class Stepper(Gtk.Box):
     def move(self, step):
         self.index = (self.index + step) % len(self.values)
         self.show_value()
+        self.text.add_css_class("flash")
+        GLib.timeout_add(60, lambda: self.text.remove_css_class("flash") or False)
         self.on_change(self.index)
 
 
@@ -199,17 +298,18 @@ class Window(Gtk.ApplicationWindow):
         super().__init__(application=app, title="Homecoming", css_classes=["hc-window"])
         self.set_default_size(1100, 720)
         self.task = None
+        self.page_boxes = {}
         self.set_titlebar(self.titlebar())
 
         overlay = Gtk.Overlay()
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["fade-in"])
         main = Gtk.Box(vexpand=True)
-        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=160, hexpand=True)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=220, hexpand=True)
         # Play, Lab and Tools scroll when the window is short; Settings has its own list scroller.
-        self.stack.add_named(self.scrolling(self.page_play()), "play")
-        self.stack.add_named(self.page_settings(), "settings")
-        self.stack.add_named(self.scrolling(self.page_lab()), "lab")
-        self.stack.add_named(self.scrolling(self.page_tools()), "tools")
+        self.stack.add_named(self.scrolling(self.keep("play", self.page_play())), "play")
+        self.stack.add_named(self.keep("settings", self.page_settings()), "settings")
+        self.stack.add_named(self.scrolling(self.keep("lab", self.page_lab())), "lab")
+        self.stack.add_named(self.scrolling(self.keep("tools", self.page_tools())), "tools")
         main.append(self.rail())
         main.append(self.stack)
         outer.append(main)
@@ -237,10 +337,8 @@ class Window(Gtk.ApplicationWindow):
 
     def rail(self):
         rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, css_classes=["rail"], width_request=210)
-        logo = Gtk.DrawingArea(content_width=44, content_height=44, margin_start=22, margin_bottom=26,
-                               halign=Gtk.Align.START)
-        logo.set_draw_func(draw_logo)
-        rail.append(logo)
+        self.logo = TileLogo(44, margin_start=22, margin_bottom=26, halign=Gtk.Align.START)
+        rail.append(self.logo)
         self.nav = {}
         first = None
         for name, text in self.PAGES:
@@ -265,6 +363,40 @@ class Window(Gtk.ApplicationWindow):
     def on_nav(self, button, name):
         if button.get_active():
             self.stack.set_visible_child_name(name)
+            self.animate_page(name)
+
+    def animate_page(self, name):
+        """The page's parts rise in one after another (CSS: .enter with a delay class)."""
+        page = self.page_boxes.get(name)
+        if page is None:
+            return
+        parts = []
+        child = page.get_first_child()
+        while child is not None:
+            if isinstance(child, Gtk.Grid):
+                sub = child.get_first_child()
+                grid_parts = []
+                while sub is not None:
+                    grid_parts.append(sub)
+                    sub = sub.get_next_sibling()
+                parts.extend(grid_parts)
+            elif child.get_first_child() is not None or isinstance(child, (Gtk.Label, Gtk.Button, Gtk.DrawingArea)):
+                parts.append(child)
+            child = child.get_next_sibling()
+        classes = ["enter"] + [f"d{i}" for i in range(1, 10)]
+        for part in parts:
+            for c in classes:
+                part.remove_css_class(c)
+
+        def again():
+            for i, part in enumerate(parts):
+                part.add_css_class("enter")
+                part.add_css_class(f"d{min(i + 1, 9)}")
+            return False
+
+        GLib.timeout_add(20, again)
+        if name == "play":
+            self.strip.start_boot()
 
     def go(self, name):
         self.nav[name].set_active(True)
@@ -276,6 +408,10 @@ class Window(Gtk.ApplicationWindow):
     def page_box(self):
         return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22, margin_top=40, margin_bottom=30,
                        margin_start=52, margin_end=52)
+
+    def keep(self, name, page):
+        self.page_boxes[name] = page
+        return page
 
     # --- Play --------------------------------------------------------------------------------------
     def page_play(self):
@@ -303,10 +439,8 @@ class Window(Gtk.ApplicationWindow):
         page.append(actions)
 
         page.append(Gtk.Box(vexpand=True))
-        strip = Gtk.DrawingArea(content_height=6 * 16, hexpand=True)
-        strip.set_draw_func(draw_strip)
-        self.strip = strip
-        page.append(strip)
+        self.strip = Strip()
+        page.append(self.strip)
         caption = Gtk.Box()
         self.strip_left = label("", "small", "dim", hexpand=True, use_markup=True)
         caption.append(self.strip_left)
@@ -325,7 +459,11 @@ class Window(Gtk.ApplicationWindow):
             self.t_game.value.add_css_class("warn")
         self.t_preset.value.set_label(values.get("VICTORY_PRESET") or "default")
         n = native_count()
-        self.t_native.value.set_label(f"{n} programs" if n else "off")
+        if n and n != getattr(self, "shown_native", None):
+            self.count_up(self.t_native.value, n, "{} programs")
+        elif not n:
+            self.t_native.value.set_label("off")
+        self.shown_native = n
         (self.t_native.value.add_css_class if n else self.t_native.value.remove_css_class)("hi")
         self.t_output.value.set_label(values.get("VICTORY_OUTPUT") or "default")
         self.strip_left.set_markup(
@@ -333,7 +471,19 @@ class Window(Gtk.ApplicationWindow):
             f"{'run native' if n else 'can run native · TOOLS'}")
         self.rail_version.set_label(cli.version().replace("source checkout", "checkout").split(" (")[0])
         self.rail_native.set_markup(f"<span foreground='#ff6b48'>■</span> {n or 0} native")
+        self.strip.share = (n or 651) / 2682
         self.strip.queue_draw()
+
+    def count_up(self, widget, target, fmt, seconds=0.8):
+        start = GLib.get_monotonic_time()
+
+        def step():
+            t = (GLib.get_monotonic_time() - start) / 1e6 / seconds
+            widget.set_label(fmt.format(round(target * ease_out(t))))
+            return t < 1.0
+
+        step()
+        GLib.timeout_add(16, step)
 
     def on_play(self, *_):
         if self.task:
@@ -484,7 +634,7 @@ class Window(Gtk.ApplicationWindow):
         page.append(label("Tools", "page-title"))
         grid = Gtk.Grid(column_spacing=12, row_spacing=12, column_homogeneous=True, margin_top=6)
 
-        game = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["tile"])
+        game = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["tile", "card"])
         game.append(label("GAME FOLDER", "tile-label"))
         self.game_path = label(cli.current().get("GAME", "not set"), "small", wrap=True)
         game.append(self.game_path)
@@ -502,7 +652,7 @@ class Window(Gtk.ApplicationWindow):
              [sys.executable, os.path.join(ROOT, "tools", "homecoming"), "update"]),
         )
         for i, (title, text, action, argv) in enumerate(cards):
-            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["tile"])
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["tile", "card"])
             card.append(label(title, "tile-label"))
             card.append(label(text, "small", "dim", wrap=True, yalign=0))
             card.append(Gtk.Box(vexpand=True))
@@ -511,7 +661,7 @@ class Window(Gtk.ApplicationWindow):
             card.append(b)
             grid.attach(card, i % 2, 1 + i // 2, 1, 1)
 
-        logs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["tile"])
+        logs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["tile", "card"])
         logs.append(label("LOGS", "tile-label"))
         logs.append(label(os.path.join(ROOT, "local", "run"), "small", "dim", wrap=True, selectable=True))
         open_logs = Gtk.Button(label="OPEN", css_classes=["ghost"], halign=Gtk.Align.START)
@@ -541,7 +691,7 @@ class Window(Gtk.ApplicationWindow):
 
     # --- Console and toasts ---------------------------------------------------------------------------------
     def console_panel(self):
-        self.revealer = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP, transition_duration=180)
+        self.revealer = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP, transition_duration=260)
         panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["console-panel"])
         self.sweep = Sweep()
         panel.append(self.sweep)
@@ -564,7 +714,7 @@ class Window(Gtk.ApplicationWindow):
         return self.revealer
 
     def toast_area(self):
-        self.toast_revealer = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.CROSSFADE,
+        self.toast_revealer = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN, transition_duration=240,
                                            halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=16)
         self.toast_label = label("", "toast")
         self.toast_revealer.set_child(self.toast_label)
@@ -615,7 +765,9 @@ class Window(Gtk.ApplicationWindow):
 
 class App(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+        # Test renders (HOMECOMING_GUI_SNAPSHOT) are their own instance, apart from an open launcher.
+        flags = Gio.ApplicationFlags.NON_UNIQUE if os.environ.get("HOMECOMING_GUI_SNAPSHOT") else Gio.ApplicationFlags.DEFAULT_FLAGS
+        super().__init__(application_id=APP_ID, flags=flags)
         GLib.set_application_name("Homecoming")
 
     def do_startup(self):
@@ -629,11 +781,22 @@ class App(Gtk.Application):
                                                   Gtk.STYLE_PROVIDER_PRIORITY_USER)
 
     def do_activate(self):
+        fresh = self.props.active_window is None
         window = self.props.active_window or Window(self)
         window.present()
         window.set_focus(None)
+        if fresh:
+            window.logo.intro()
+            window.animate_page("play")
         shots = os.environ.get("HOMECOMING_GUI_SNAPSHOT")
-        if shots:
+        frames = os.environ.get("HOMECOMING_GUI_FRAMES")
+        if shots and frames:
+            # Tests: the opening animation, captured at the given milliseconds, then quit.
+            times = [int(t) for t in frames.split(",")]
+            for t in times:
+                GLib.timeout_add(t, lambda t=t: snapshot(window, f"{shots}-t{t}.png") or False)
+            GLib.timeout_add(times[-1] + 300, lambda: self.quit() or False)
+        elif shots:
             # Tests (off-screen, e.g. in a headless gamescope): each page to SHOTS-<page>.png, then quit.
             pages = [p for p, _ in Window.PAGES]
 
@@ -655,6 +818,8 @@ def snapshot(widget, path):
     snap = Gtk.Snapshot()
     Gtk.WidgetPaintable.new(widget).snapshot(snap, w, h)
     node = snap.to_node()
+    if node is None:  # nothing drawn in that frame
+        return
     rect = Graphene.Rect().init(0, 0, w, h)
     renderer = Gsk.CairoRenderer()
     renderer.realize_for_display(widget.get_display())
