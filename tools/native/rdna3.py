@@ -38,6 +38,7 @@ import sys
 
 LLVM = os.environ.get("LLVM_BIN", "/opt/rocm/llvm/bin")
 HAND = {"v_mac_f32", "v_mad_f32", "v_madak_f32", "v_madmk_f32"}
+SERIALIZE = os.environ.get("NATIVE_SERIALIZE") == "1"
 
 
 def programs(path):
@@ -411,6 +412,12 @@ def convert(p, replace=None):
             t = f"{m16.group(1)}_e64 {m16.group(2)}"
             notes["e64_16bit"] += 1
         out.append(t)
+        if SERIALIZE and not t.startswith(("s_endpgm", "s_branch", "s_cbranch", "s_setpc", "s_waitcnt")):
+            # Every counter at zero and a pause after each instruction: no hazard of any kind is
+            # left, so a program still wrong this way is wrong in what an instruction does, not in
+            # when (a diagnosis: NATIVE_SERIALIZE=1; much slower).
+            out += ["s_waitcnt vmcnt(0) lgkmcnt(0)", "s_waitcnt_vscnt null, 0x0", "s_waitcnt_depctr 0x0", "s_nop 7"]
+            notes["serialize"] += 1
         if p["w64"]:
             if LANEMASK_READ.match(t):
                 ops = split_ops(t.split(None, 1)[1])

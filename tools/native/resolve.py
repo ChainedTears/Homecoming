@@ -59,6 +59,12 @@ HOLES = {
 # comma-separated.
 DEBUG = os.environ.get("NATIVE_DEBUG")
 DEBUG = {int(x, 16) for x in DEBUG.split(",")} if DEBUG else None
+# NATIVE_DEBUG_EACH=1: instead, only the descriptor each listed texture or buffer load ends with, the
+# k-th offset (in order) at words 8 + 8k (up to seven offsets).
+DEBUG_EACH = sorted(DEBUG) if DEBUG and os.environ.get("NATIVE_DEBUG_EACH") == "1" else None
+# NATIVE_DEBUG_BEFORE=<offset>: also SGPRs s0-s7 as they are just before the instruction at
+# <offset>, at words 56-63.
+DEBUG_BEFORE = int(os.environ["NATIVE_DEBUG_BEFORE"], 16) if os.environ.get("NATIVE_DEBUG_BEFORE") else None
 DEBUG_VGPR = None
 RECORD_TAG = int.from_bytes(b"vVIE", "little")
 PLACES_INSIDE = ((1 << 22) * 16 - 1) & ~15
@@ -185,7 +191,8 @@ def texture(d, base, imm, t, debug=False, soff=None):
         f"s_load_dwordx8 s[{d}:{d + 7}], s[{ta}:{tb}], 0x0",
         "s_waitcnt lgkmcnt(0)",
     ]
-    if debug:
+    each = isinstance(debug, tuple)
+    if debug and not each:
         out += dump(range(d, d + 8), 8, t)
     out += [
         # d: tag, key first, key second, word, place 0, place 1
@@ -199,7 +206,7 @@ def texture(d, base, imm, t, debug=False, soff=None):
         f"s_load_dwordx4 s[{d + 4}:{d + 7}], s[{ta}:{tb}], 0x0",
         "s_waitcnt lgkmcnt(0)",
     ]
-    if debug:
+    if debug and not each:
         out += dump(list(range(c, c + 4)) + list(range(d + 4, d + 8)), 16, t)
     out += [
         # each place: key first, key second, slot; the slot where the key matches
@@ -220,7 +227,9 @@ def texture(d, base, imm, t, debug=False, soff=None):
         f"s_addc_u32 s{tb}, 0x{HOLES['heap_hi']:08x}, 0",
         f"s_load_dwordx8 s[{d}:{d + 7}], s[{ta}:{tb}], 0x0",
     ]
-    if debug:
+    if each:
+        out += ["s_waitcnt lgkmcnt(0)"] + dump(range(d, d + 8), 8 + 8 * debug[0], t)
+    elif debug:
         out += ["s_waitcnt lgkmcnt(0)"] + dump([c + 2], 24, t) + dump(range(d, d + 8), 32, t)
     out += [f"s_cmp_lg_u32 s{ts}, 0"]
     return out
@@ -244,7 +253,8 @@ def constant_buffer(d, base, imm, t, debug=False, soff=None, stride=0):
         f"s_load_dwordx4 s[{w4}:{w7}], s[{ta}:{tb}], 0x10",
         "s_waitcnt lgkmcnt(0)",
     ]
-    if debug:
+    each = isinstance(debug, tuple)
+    if debug and not each:
         out += dump(list(range(d, d + 4)) + list(range(w4, w7 + 1)), 40, t)
     if stride == -1:
         # The record's row of the host's table (`record_range`): an entry's by its index, a
@@ -304,7 +314,9 @@ def constant_buffer(d, base, imm, t, debug=False, soff=None, stride=0):
     elif stride:
         # Read by index: the element stride in word 1 (bits 16-29); the range stays in bytes.
         out += [f"s_or_b32 s{d + 1}, s{d + 1}, 0x{stride << 16:x}"]
-    if debug:
+    if each:
+        out += dump(range(d, d + 4), 8 + 8 * debug[0], t)
+    elif debug:
         out += dump(range(d, d + 4), 48, t)
     out += [f"s_cmp_lg_u32 s{ts}, 0"]
     return out
@@ -428,6 +440,8 @@ def plan(p, texts):
             spill = True
             spills += 1
         g = DEBUG is not None and off in DEBUG
+        if g and DEBUG_EACH is not None:
+            g = (DEBUG_EACH.index(off),)
         # (A texture descriptor whose fields the program reads, its size or levels, is the host's
         # too: the fields it reads lie where they lie in RDNA 2's.)
         if width == 8 and all(IMAGE.match(u) for u in uses):
@@ -460,6 +474,9 @@ def plan(p, texts):
         first = next(o for o, _, n, _ in p["insts"] if n != "v_nop")
         inner = replace.get(first)
         replace[first] = lambda text, inner=inner: dump(range(8), 0, room) + (inner(text) if inner else [text])
+        if DEBUG_BEFORE is not None:
+            inner = replace.get(DEBUG_BEFORE)
+            replace[DEBUG_BEFORE] = lambda text, inner=inner: dump(range(8), 56, room) + (inner(text) if inner else [text])
     sgprs = max(min(room + need, 106), top + 1)
     return replace, sorted(tables), sgprs, (15 if spills else 0)
 

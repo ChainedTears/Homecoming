@@ -588,6 +588,24 @@ Run `34fb51b8a0312e82` natively in the game behind a switch, with:
 Then compare its outputs against the translation frame by frame, and read its GPU time from
 vkd3d's timestamp profile.
 
+## The 16 wholly wrong programs (2026-12-07)
+
+Diagnosis options of the rewriters, for a program the check finds wrong:
+
+- `NATIVE_DEBUG=<offset,...>` (resolve.py): debug words, what the listed loads read.
+- `NATIVE_DEBUG_EACH=1`: with it, only the descriptor each listed texture or buffer load ends
+  with, the k-th listed offset at words 8 + 8k (up to seven).
+- `NATIVE_DEBUG_BEFORE=<offset>`: also s0-s7 just before the instruction at that offset, at
+  words 56-63.
+- `NATIVE_SERIALIZE=1` (rdna3.py): every counter waited to zero and a pause after each
+  instruction. A program still wrong this way is wrong in what an instruction does, not when.
+
+What they showed (LEDGER, 2026-12-07): 3 of the 16 use atomics (an append counter,
+`image_atomic_or`) and differ between two translated runs as well, so the check can't judge
+them. The other 13 stay wrong with serialized waits and in CU mode. Their stores go to valid
+views of host textures, and they read their records from the same title mirror the translation
+reads. The cause is still open.
+
 ## Files
 
 - `crates/victory-shader/examples/native_cs_census.rs`: census, translation hashes,
