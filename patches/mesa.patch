@@ -214,7 +214,7 @@ index e200bcb..f50274d 100644
     void (*ctx_destroy)(struct radeon_winsys_ctx *ctx);
  
 diff --git a/src/amd/vulkan/radv_shader.c b/src/amd/vulkan/radv_shader.c
-index a47775a..59d99d6 100644
+index a47775a..f8ee2d1 100644
 --- a/src/amd/vulkan/radv_shader.c
 +++ b/src/amd/vulkan/radv_shader.c
 @@ -472,6 +472,17 @@ ycbcr_conversion_lookup(const void *data, uint32_t set, uint32_t binding, uint32
@@ -245,7 +245,7 @@ index a47775a..59d99d6 100644
        const struct nir_lower_sysvals_to_varyings_options sysvals_to_varyings = {
           .point_coord = true,
           .primitive_id = nir->info.stage == MESA_SHADER_FRAGMENT,
-@@ -3520,6 +3534,222 @@ radv_set_stage_key_robustness(const struct vk_pipeline_robustness_state *rs, mes
+@@ -3520,6 +3534,224 @@ radv_set_stage_key_robustness(const struct vk_pipeline_robustness_state *rs, mes
        key->vertex_robustness1 = 1u;
  }
  
@@ -455,6 +455,8 @@ index a47775a..59d99d6 100644
 +   config->wgp_mode = radv_should_use_wgp_mode(compiler_info->ac->gfx_level, MESA_SHADER_COMPUTE, &stage->info);
 +   config->mem_ordered = compiler_info->ac->gfx_level < GFX12;
 +   bin->base.info = stage->info;
++   for (unsigned i = 0; i <= tid && i < 3; i++)
++      bin->base.info.cs.uses_thread_id[i] = true;
 +
 +   if (!radv_postprocess_binary_config(compiler_info, &bin->base, args)) {
 +      free(bin);

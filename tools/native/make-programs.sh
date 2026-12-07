@@ -51,6 +51,16 @@ case $gfx in
   *) fail "this GPU is gfx$gfx; the programs are written for RDNA 3.5 (gfx115x) and would not run on it";;
 esac
 
+# The programs are qualified with the driver patches/mesa.patch makes: in a source checkout, the
+# driver must be built from this patch (setup.sh records which in deps/mesa/.git/um-stamp; an
+# update does not rebuild it). A release carries its own driver and has no deps/mesa.
+stamp=$root/deps/mesa/.git/um-stamp
+if [ -f "$stamp" ]; then
+  want=$(cat "$root/patches/mesa.patch" "$root"/patches/mesa.*.patch 2>/dev/null | sha256sum)
+  [ "$(cut -d' ' -f2- "$stamp")" = "$want" ] \
+    || fail "the driver was built from an older patches/mesa.patch, which some programs need: run ./setup.sh mesa first"
+fi
+
 command -v python3 >/dev/null || fail "python3 is needed"
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))' || fail "python 3.8 or newer is needed"
 

@@ -167,7 +167,7 @@ on the GPU. About +3.5 % uncapped (2026-12-06, 3 alternating pairs) with the pro
 | `VICTORY_NATIVE_FROM=<dir>` | Where the rewritten programs are (`<hash>.bin` and `<hash>.meta` from `resolve.py`) |
 | `RADV_NATIVE_DIR=<dir>` | Where xmem writes the programs for RADV, and RADV reads them; without it RADV's native path does nothing |
 | `VICTORY_NATIVE=0` | Binds the translations although the native programs are made |
-| `VICTORY_NATIVE_CHECK=<n>` | Runs the first `n` dispatches of each native program twice, translated and native, on the same input, and logs where their results differ (`_ONLY=<hashes>`, `_AT=<frame>`, `_KEEP=native`, `_SELF=1`: the translation against itself, `_HEAP_STORES=0`) |
+| `VICTORY_NATIVE_CHECK=<n>` | Runs the first `n` dispatches of each native program twice, translated and native, on the same input, and logs where their results differ (`_ONLY=<hashes>`, `_AT=<frame>`, `_KEEP=native`, `_SELF=1`: the translation against itself, `_HEAP_STORES=0`, `_DUMP=<folder>`: both results of every output, whole, with where each subresource lies) |
 
 ### Runtime-only settings
 

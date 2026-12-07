@@ -743,7 +743,7 @@ fn compare(kept: Vec<Kept>, what: Vec<String>, name: String, frame: u64, native_
         // Far words in places whose words are not the other side's in
         // another order (an append, whose order the waves' timing decides).
         let mut far_unordered = 0u64;
-        for (k, what) in kept.iter().zip(&what) {
+        for (output, (k, what)) in kept.iter().zip(&what).enumerate() {
             let read = |r: &ID3D12Resource| -> Option<Vec<u8>> {
                 usize::try_from(k.bytes).ok().filter(|&b| b <= 1 << 32)?;
                 let mut data = std::ptr::null_mut();
@@ -760,6 +760,37 @@ fn compare(kept: Vec<Kept>, what: Vec<String>, name: String, frame: u64, native_
             let (Some(x), Some(y)) = (read(ra), read(rb)) else {
                 continue;
             };
+            // VICTORY_NATIVE_CHECK_DUMP=<folder>: both results of every output, whole, as
+            // <program>-<frame>-<output>-{translated,native}.bin, and where each subresource
+            // lies in them (-layout.txt: offset, width, height, depth, row pitch, format).
+            if let Ok(dir) = std::env::var("VICTORY_NATIVE_CHECK_DUMP") {
+                let stem = format!(
+                    "{}-{frame}-{output}",
+                    name.trim_matches(|c| c == '[' || c == ']').replace(' ', "-")
+                );
+                let dir = std::path::Path::new(&dir);
+                let layout: String = k
+                    .footprints
+                    .iter()
+                    .map(|f| {
+                        let s = &f.Footprint;
+                        format!(
+                            "{} {} {} {} {} {}\n",
+                            f.Offset, s.Width, s.Height, s.Depth, s.RowPitch, s.Format.0
+                        )
+                    })
+                    .collect();
+                let files = [
+                    (format!("{stem}-translated.bin"), x.as_slice()),
+                    (format!("{stem}-native.bin"), y.as_slice()),
+                    (format!("{stem}-layout.txt"), layout.as_bytes()),
+                ];
+                for (file, data) in files {
+                    if let Err(e) = std::fs::write(dir.join(&file), data) {
+                        tracing::warn!(%e, file, "native compute: check dump not written");
+                    }
+                }
+            }
             let (mut n, mut first, mut far_here) = (0u64, None, 0u64);
             // Far words that are both zeros of either sign, or both NaNs (as 32-bit floats).
             let (mut far_zero, mut far_nan) = (0u64, 0u64);

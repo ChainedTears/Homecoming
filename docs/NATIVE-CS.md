@@ -604,7 +604,26 @@ What they showed (LEDGER, 2026-12-07): 3 of the 16 use atomics (an append counte
 `image_atomic_or`) and differ between two translated runs as well, so the check can't judge
 them. The other 13 stay wrong with serialized waits and in CU mode. Their stores go to valid
 views of host textures, and they read their records from the same title mirror the translation
-reads. The cause is still open.
+reads. The cause was still open then.
+
+Found later the same day:
+
+- **2 programs** read 16-bit tables inside their own code that start between two of the
+  rewriter's 4-byte data labels. The label did not exist; llvm-mc kept a relocation that objcopy
+  dropped, so the table's address was wrong. The rewriter now addresses such data from the word's
+  label plus the bytes into it, and stops on any label used but not placed.
+- **8 programs** saw thread id Y as 0. A full dump of both results
+  (`VICTORY_NATIVE_CHECK_DUMP=<folder>`) showed only row 0 of every 8x8 tile written. RADV's
+  prologue unpacks Y and Z from v0, but the hardware fills them only as far as the host pipeline's
+  `TIDIG_COMP_CNT` asks, and RADV derived that from the translation, which may read a flat index
+  instead. The RADV patch now asks for every component the console program declares.
+  `make-programs.sh` stops when the driver was built from an older `patches/mesa.patch`, since
+  `update.sh` does not rebuild it.
+- Left: 2f03a2df and df11dcd0 (a few hundred to 2,000 far words of millions, a second cause),
+  39f0e9ae (declares X only: another cause), and the 3 with atomics the check cannot judge.
+
+`NATIVE_DEBUG_SLOTS=1` (resolve.py, with `NATIVE_DEBUG_EACH=1`): each listed texture load's
+record tag and the heap slot its places gave, at words 8 + 2k and 9 + 2k.
 
 ## Files
 
