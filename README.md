@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/banner.png" alt="Homecoming: console GPU code, back on native silicon. Linux, AMD, RDNA 3.5. 651 of 2,682 compute programs run native; the rest translated, as in VIctory xmem" width="100%">
+</p>
+
 # Homecoming
 
 **Homecoming runs part of the console's own GPU code natively, on Linux with an AMD GPU:**
