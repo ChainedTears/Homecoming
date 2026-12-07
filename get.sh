@@ -15,18 +15,20 @@
 #   --dir DIR      where Homecoming goes (default ~/.local/share/homecoming)
 #   --version TAG  a given release instead of the latest (e.g. v0.2.0)
 #   --update       update an existing install without the first-time questions
+#   --game DIR     your game folder (the one with game_scarlett_master.exe)
 #   --yes          take the default answer to every question
 set -euo pipefail
 
 REPO=ChainedTears/homecoming
 dir=${HOMECOMING_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/homecoming}
-want="" update=0 yes=0
+want="" update=0 yes=0 game=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) dir=$2; shift ;;
     --version) want=$2; shift ;;
     --update) update=1 ;;
     --yes) yes=1 ;;
+    --game) game=$2; shift ;;
     -h|--help) sed -n '2,19p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1"; exit 1 ;;
   esac
@@ -130,8 +132,9 @@ say "Homecoming $tag is in $dir"
 if (( ! update )); then
   echo
   bold "Setting up for this PC"
-  if [ -n "$tty" ] && (( ! yes )); then (cd "$dir" && ./install.sh) <"$tty"
-  else (cd "$dir" && ./install.sh --yes); fi
+  args=(); [ -n "$game" ] && args+=(--game "$game")
+  if [ -n "$tty" ] && (( ! yes )); then (cd "$dir" && ./install.sh "${args[@]}") <"$tty"
+  else (cd "$dir" && ./install.sh --yes "${args[@]}"); fi
 fi
 
 # --- The homecoming command ----------------------------------------------------------
