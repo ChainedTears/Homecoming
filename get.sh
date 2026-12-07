@@ -151,9 +151,15 @@ if [ -x "$dir/tools/homecoming" ]; then
       *)
         rc=$HOME/.profile
         case "${SHELL##*/}" in bash) rc=$HOME/.bashrc ;; zsh) rc=$HOME/.zshrc ;; esac
-        if ask "$bin is not on your PATH. Add it in $rc?" y; then
-          printf '\n# Homecoming\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$rc"
+        line="export PATH=\"$bin:\$PATH\""
+        [ "$bin" = "$HOME/.local/bin" ] && line='export PATH="$HOME/.local/bin:$PATH"'
+        # A shell file is only changed when you answer yes yourself.
+        if [ -n "$tty" ] && (( ! yes )) && ask "$bin is not on your PATH. Add it in $rc?" y; then
+          printf '\n# Homecoming\n%s\n' "$line" >> "$rc"
           say "Added to $rc: open a new terminal for it to apply."
+        else
+          say "$bin is not on your PATH: add this line to $rc to use the command:"
+          say "  $line"
         fi ;;
     esac
   fi
@@ -163,7 +169,8 @@ fi
 if (( ! update )) && grep -qs '^GAME=' "$dir/run.conf"; then
   echo
   if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
-    say "No desktop here (over SSH?): prepare the shaders later from your desktop: homecoming shaders"
+    if [ -x "$cmd" ]; then later="homecoming shaders"; else later="$dir/run.sh shaders"; fi
+    say "No desktop here (over SSH?): prepare the shaders later from your desktop: $later"
   elif ask "Prepare the shaders now (once, a few minutes)?" y; then (cd "$dir" && ./run.sh shaders); fi
 fi
 
