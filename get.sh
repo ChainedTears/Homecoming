@@ -159,7 +159,9 @@ fi
 # --- Shaders ---------------------------------------------------------------------------
 if (( ! update )) && grep -qs '^GAME=' "$dir/run.conf"; then
   echo
-  if ask "Prepare the shaders now (once, a few minutes)?" y; then (cd "$dir" && ./run.sh shaders); fi
+  if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    say "No desktop here (over SSH?): prepare the shaders later from your desktop: homecoming shaders"
+  elif ask "Prepare the shaders now (once, a few minutes)?" y; then (cd "$dir" && ./run.sh shaders); fi
 fi
 
 echo
