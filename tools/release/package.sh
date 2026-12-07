@@ -115,6 +115,9 @@ done
 # Checked against every path of the final listing. The tools that make the
 # native programs (NATIVE_TOOLS) are the one exception to "native".
 NATIVE_TOOLS=' tools/native/make-programs.sh tools/native/resolve.py tools/native/rdna3.py tools/native/verify.py tools/native/bin/native-cs-census '
+# The launcher's icons: the project's own logo at four sizes, committed; the one exception to
+# ".png". Any other image stays forbidden.
+OWN_ART=' tools/launcher/icons/homecoming-48.png tools/launcher/icons/homecoming-128.png tools/launcher/icons/homecoming-256.png tools/launcher/icons/homecoming-512.png '
 FORBIDDEN_RE='(^|/)(local|cache|caches|saves|saves-backup|prefix|dump|dumps|game|games|benchmark|captures?|screenshots?|native|mesa-cache|vkd3d-cache)(/|$)|\.(rpf|xvd|xvc|msixvc|bin|meta|tsv|png|jpe?g|bmp|webp|mp4|mkv|bk2|bik|log|dds|dxbc|dxil|spv|cso|pdb|zip|7z|rar|cab|tar|gz|xz|sav)$|game_scarlett|vkd3d-proton\.cache'
 
 files=()     # release path
@@ -195,7 +198,7 @@ fi
 check_paths() {
   local bad=0 p
   for p in "$@"; do
-    if [[ $NATIVE_TOOLS == *" $p "* ]]; then continue; fi
+    if [[ $NATIVE_TOOLS == *" $p "* || $OWN_ART == *" $p "* ]]; then continue; fi
     if [[ $p =~ $FORBIDDEN_RE ]]; then echo "FORBIDDEN: $p"; bad=1; fi
     case $p in
       *.exe) [ "$p" = target/x86_64-pc-windows-msvc/release/victory.exe ] || { echo "FORBIDDEN executable: $p"; bad=1; };;
