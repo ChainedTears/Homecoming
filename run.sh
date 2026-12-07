@@ -137,6 +137,17 @@ if [ "$mode" = play ] && [ -n "${VICTORY_BENCH_ROUTE:-}" ]; then
     *) echo "VICTORY_BENCH_ROUTE must be downtown or drive (got '$VICTORY_BENCH_ROUTE')"; exit 1;;
   esac
 fi
+# A profile the title has never started (no save of any kind: the title writes its first when its
+# first-start screens are confirmed) opens on screens Enter alone does not leave (notices, and two
+# boxes to tick before Confirm). A benchmark or a first run, which press Enter by themselves, then
+# walk those screens (VICTORY_FIRST_START: for so many seconds, Up to the top, then Enter and Down).
+if [ "$mode" = play ]; then
+  data_dir=${VICTORY_DATA_DIR#Z:}
+  data_dir=${data_dir//\\//}
+  if [ -z "$(find "$data_dir" -path '*/saves/*' -type f -print -quit 2>/dev/null)" ]; then
+    export VICTORY_FIRST_START=${VICTORY_FIRST_START:-120}
+  fi
+fi
 # A benchmark run (VICTORY_BENCH=rt|nort): PortWatch's settings over the
 # user's for this run only.
 bench=
@@ -158,6 +169,13 @@ if [ "$mode" = play ] && [[ ${VICTORY_BENCH:-} =~ ^(rt|nort)$ ]]; then
   benchdir=${BENCH_OUT:-$root/local/benchmark/$(date +%Y%m%d-%H%M%S)-$bench}
   mkdir -p "$benchdir"
   export VICTORY_BENCH_DIR=$(win "$benchdir")
+  if [ -n "${VICTORY_FIRST_START:-}" ] && [ "$VICTORY_FIRST_START" != 0 ]; then
+    # Timed from the world, not from the start: how long the first-start screens and the first
+    # load take is not part of the figures.
+    export VICTORY_BENCH_WORLD=1
+    echo "No save yet: the benchmark goes through the game's first-start screens by itself and times the story's opening."
+    echo "  For figures others can compare, play until the game has saved, then run the benchmark again."
+  fi
   echo "Benchmark (ray tracing $([ "$bench" = rt ] && echo on || echo off)${VICTORY_BENCH_ROUTE:+, route $VICTORY_BENCH_ROUTE}): the game closes itself after $VICTORY_BENCH_MINUTES min of frames. Results: $benchdir"
 fi
 if [ "${MUTE:-0}" = 1 ]; then source "$root/tools/mute.sh"; mute; fi

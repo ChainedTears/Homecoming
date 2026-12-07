@@ -182,6 +182,7 @@ mentioned in its header. Diagnostics settings are listed under
 | `VICTORY_MOUSE_INVERT_Y=1` | Inverts mouse Y |
 | `VICTORY_HAPTICS_LOG=1` | Logs haptic levels |
 | `VICTORY_BENCH_MINUTES` | Benchmark length: 1 to 240, default 5 |
+| `VICTORY_FIRST_START=<seconds>` | Set by `run.sh` when the game has no save yet (a profile it has never started): a benchmark or a first run walks the game's first-start screens (notices, the boxes to tick before Confirm) for so many seconds, default 120, instead of pressing Enter only; a benchmark is then timed from the world (`VICTORY_BENCH_WORLD=1`). `0`: Enter only |
 | `VICTORY_METER_OCCLUDED=1` | The frame meter also counts frames the swap chain did not show because the window is covered, for timing runs behind other windows. Off by default |
 | `VICTORY_BENCH_ROUTE` | `downtown`, or the experimental `drive`: a route for benchmark runs; see [Benchmark routes](../README.md#benchmark-routes). Off without it |
 | `LSFGVK_PROFILE=<profile>` | [lsfg-vk](https://lsfg-vk.dev) 2.x frame generation with that profile from its `conf.toml`. Off by default |

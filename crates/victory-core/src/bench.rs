@@ -147,16 +147,83 @@ pub fn held_keys() -> &'static [u8] {
 /// run presses Enter, to get past the start screens.
 const ENTER_SECONDS: std::ops::Range<f64> = 5.0..65.0;
 
-/// Whether Enter is down at `seconds`: briefly, once a second.
-fn enter_down(seconds: f64) -> bool {
-    // A world-gated run keeps pressing until the world is there (a slow
-    // load), up to its timeout.
-    let end = if world_gated() {
+/// The last second a run presses keys at all: a world-gated run keeps
+/// pressing until the world is there (a slow load), up to its timeout.
+fn pressing_until() -> f64 {
+    if world_gated() {
         (world_timeout_minutes() * 60) as f64
     } else {
         ENTER_SECONDS.end
-    };
-    (ENTER_SECONDS.start..end).contains(&seconds) && seconds.fract() < 0.15
+    }
+}
+
+/// Whether Enter is down at `seconds`: briefly, once a second.
+fn enter_down(seconds: f64) -> bool {
+    (ENTER_SECONDS.start..pressing_until()).contains(&seconds) && seconds.fract() < 0.15
+}
+
+const KEY_ENTER: u8 = 0x0D;
+const KEY_UP: u8 = 0x26;
+const KEY_DOWN: u8 = 0x28;
+
+/// One round of the first-start walk (`VICTORY_FIRST_START`), in
+/// seconds, and its steps: (second within the round, key). A profile the
+/// title has never started shows screens that Enter alone does not leave: a
+/// list of notices with a Next button below them (enabled a few seconds
+/// after the last notice is opened) and two boxes to tick above a Confirm
+/// button (enabled once both are ticked; Enter on a ticked box unticks it).
+/// Each round goes to the top of the screen's list and then takes the first
+/// three entries in turn, Enter then Down: the notices are opened and Next
+/// pressed, or the boxes ticked and Confirm pressed. A round that finds Next
+/// still disabled (Down does not reach a disabled button) leaves both boxes
+/// of the next screen as they were, and the next round does it again.
+const FIRST_START_ROUND: f64 = 7.0;
+const FIRST_START_STEPS: [(f64, u8); 8] = [
+    (0.0, KEY_UP),
+    (0.4, KEY_UP),
+    (0.8, KEY_UP),
+    (1.5, KEY_ENTER),
+    (2.2, KEY_DOWN),
+    (3.0, KEY_ENTER),
+    (3.7, KEY_DOWN),
+    (4.5, KEY_ENTER),
+];
+
+/// How long a press lasts, in seconds.
+const PRESS: f64 = 0.15;
+
+/// `VICTORY_FIRST_START=<seconds>`: the run starts from a profile the title
+/// has never started (run.sh sets it when there is no save yet), and a
+/// benchmark or a first run walks the first-start screens that long, from
+/// [`ENTER_SECONDS`]' start.
+fn first_start_seconds() -> f64 {
+    static SECONDS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *SECONDS.get_or_init(|| {
+        std::env::var("VICTORY_FIRST_START")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .filter(|s: &f64| (0.0..=600.0).contains(s))
+            .unwrap_or(0.0)
+    })
+}
+
+/// The key the first-start walk holds down at `seconds` from its start.
+fn first_start_key(seconds: f64) -> Option<u8> {
+    let t = seconds.rem_euclid(FIRST_START_ROUND);
+    FIRST_START_STEPS
+        .iter()
+        .find(|&&(at, _)| (at..at + PRESS).contains(&t))
+        .map(|&(_, key)| key)
+}
+
+/// The key a run presses at `seconds` from the title's first look at the
+/// input, given how long it walks the first-start screens.
+fn key_at(seconds: f64, first_start: f64) -> Option<u8> {
+    let walk = ENTER_SECONDS.start..ENTER_SECONDS.start + first_start;
+    if walk.contains(&seconds) {
+        return first_start_key(seconds - ENTER_SECONDS.start);
+    }
+    enter_down(seconds).then_some(KEY_ENTER)
 }
 
 static FIRST_RUN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -166,17 +233,17 @@ pub fn set_first_run() {
     FIRST_RUN.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Whether a benchmark or a first run holds Enter down now.
-pub fn presses_enter() -> bool {
+/// The key (a virtual-key code: Enter, Up or Down) a benchmark or a first
+/// run holds down now, to get past the start screens.
+pub fn pressed_key() -> Option<u8> {
     static SINCE: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    (running() || FIRST_RUN.load(std::sync::atomic::Ordering::Relaxed))
-        && !(world_gated() && WORLD.get().is_some())
-        && enter_down(
-            SINCE
-                .get_or_init(std::time::Instant::now)
-                .elapsed()
-                .as_secs_f64(),
-        )
+    if !(running() || FIRST_RUN.load(std::sync::atomic::Ordering::Relaxed))
+        || (world_gated() && WORLD.get().is_some())
+    {
+        return None;
+    }
+    let seconds = SINCE.get_or_init(std::time::Instant::now).elapsed().as_secs_f64();
+    key_at(seconds, first_start_seconds())
 }
 
 /// A fixed route for benchmark runs (`VICTORY_BENCH_ROUTE`): the same
@@ -471,6 +538,30 @@ mod tests {
         assert!(!enter_down(1.05));
         assert!(enter_down(5.05) && !enter_down(5.5) && enter_down(64.1));
         assert!(!enter_down(65.05));
+        assert_eq!(key_at(5.05, 0.0), Some(KEY_ENTER));
+        assert_eq!(key_at(5.5, 0.0), None);
+    }
+
+    #[test]
+    fn the_first_start_walk_goes_up_then_takes_three_entries() {
+        // Rounds of 7 s from second 5: Up x3, then Enter/Down/Enter/Down/Enter.
+        let keys: Vec<u8> = (0..700)
+            .filter_map(|i| first_start_key(f64::from(i) / 100.0))
+            .collect::<Vec<_>>()
+            .chunk_by(|a, b| a == b)
+            .map(|run| run[0])
+            .collect();
+        assert_eq!(
+            keys,
+            [KEY_UP, KEY_ENTER, KEY_DOWN, KEY_ENTER, KEY_DOWN, KEY_ENTER]
+        );
+        assert_eq!(key_at(5.05, 30.0), Some(KEY_UP));
+        assert_eq!(key_at(6.55, 30.0), Some(KEY_ENTER));
+        assert_eq!(key_at(12.05, 30.0), Some(KEY_UP));
+        assert_eq!(key_at(13.05, 30.0), None);
+        // After the walk, Enter once a second again.
+        assert_eq!(key_at(35.05, 30.0), Some(KEY_ENTER));
+        assert_eq!(key_at(4.0, 30.0), None);
     }
 
     #[test]

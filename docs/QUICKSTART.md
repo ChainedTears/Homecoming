@@ -136,6 +136,10 @@ size, so no gamescope or VSR is needed.
   screens. Then **play normally in the world** until the time is up. The figures
   leave out that first minute; loading screens or menus after it are counted, so stay in the
   world.
+- If the game has no save yet (you have never started it), the benchmark first goes through
+  its first-start screens by itself (the notices, and the two boxes to tick before Confirm),
+  then times the story's opening from when it appears. For figures others can compare, play
+  until the game has saved, then run the benchmark again.
 - When the time is up the game saves a screenshot of the last frame, panel included, and
   closes. It then starts again with your own settings; close it if you are done.
 - Leave native compute off (the default) unless you mean to test it; if it is on, say so in
