@@ -1,92 +1,93 @@
+<p align="center">
+  <img src="docs/assets/banner.png" alt="Homecoming: console GPU code, back on native silicon. Linux, AMD, RDNA 3.5. 651 of 2,682 compute programs run native; the rest translated, as in VIctory xmem" width="100%">
+</p>
+
 # Homecoming
 
-**Homecoming runs part of the console's own GPU code natively, on Linux with an AMD GPU:**
-651 of the title's 2,682 compute programs run as the console's own RDNA 2 code, rewritten
-for RDNA 3.5, instead of being translated. As far as we know it is the only build that does
-this. The programs are made on your PC from your own game files with one command
-(`tools/native/make-programs.sh`, offered by `install.sh`); the native path is optional and
-recommended on RDNA 3.5. Everything else runs as in VIctory xmem.
+> **Coming: a macOS build for Apple Silicon.** It is planned and starts in a private
+> repository; this one stays Linux and AMD.
+
+**Homecoming runs an Xbox Series title on Linux with an AMD GPU, tuned for RDNA 3.5
+(Ryzen AI).** Its main idea: the console's GPU is RDNA 2, so part of the title's own GPU
+code can run natively instead of being translated. Today 651 of its 2,682 compute
+programs are rewritten for RDNA 3.5 and run as the console's own code; the rest are
+translated, as in VIctory xmem. As far as we know, no other build does this.
+
+Nothing from the game ships: the native programs are made on your PC from your own copy,
+with one command (`tools/native/make-programs.sh`, offered by `install.sh`). The native
+path is optional, and recommended on RDNA 3.5.
 
 > **Homecoming is built on [VIctory](https://github.com/Marvisak/VIctory) and
 > [VIctory xmem](https://github.com/lobomfz/VIctory-xmem).** VIctory, by Marvisak
 > and its contributors, made the game run on a PC. VIctory xmem, by lobomfz and
-> its contributors, brought it to Linux and AMD GPUs, with a patched RADV that
-> hands the GPU the game's memory the way the console shares it. Almost all of
-> the code in this repository is theirs, and their history and authorship are
-> kept here in full. Homecoming is a fork of VIctory xmem. See
+> its contributors, brought it to Linux and AMD GPUs, with a patched RADV (Mesa's
+> AMD Vulkan driver) that hands the GPU the game's memory the way the console shares
+> it. Almost all of the code in this repository is theirs, and their history and
+> authorship are kept here in full. Homecoming is a fork of VIctory xmem. See
 > [CREDITS.md](CREDITS.md) for everyone whose work this is.
 
-**Try it:** [docs/QUICKSTART.md](docs/QUICKSTART.md) (from a release or the source to in
-the game, and how to send a PortWatch Lab report). **Every measurement:** [docs/LEDGER.md](docs/LEDGER.md).
+**Try it:** [docs/QUICKSTART.md](docs/QUICKSTART.md) (from download to playing, and how to
+send a PortWatch Lab report). **Every measurement:** [docs/LEDGER.md](docs/LEDGER.md).
 
 **Gameplay clip:** _link to come_ (game footage is never committed to this repository).
 
 | GPU | Status |
 |---|---|
-| Radeon 8060S/8050S (Ryzen AI Max, "Strix Halo", RDNA 3.5) | Measured on a Ryzen AI Max+ 395; `strix` and `strix-1440` presets; native compute |
-| Radeon 890M/880M ("Strix Point"), 860M/840M ("Krackan Point"), RDNA 3.5 | The generation Homecoming targets; not measured yet |
+| Radeon 8060S / 8050S (Ryzen AI Max, "Strix Halo", RDNA 3.5) | Measured on a Ryzen AI Max+ 395; `strix` and `strix-1440` presets; native compute |
+| Radeon 890M / 880M / 860M / 840M (Ryzen AI, RDNA 3.5) | The generation Homecoming targets; not measured yet |
 | Other AMD RDNA 2, 3 and 4 (Radeon RX 6000, 7000, 9000; Steam Deck; 780M) | Runs as in VIctory xmem, translated only; not measured by Homecoming |
 | RDNA 1 and older, NVIDIA, Intel | Not supported |
 
-Measured on the Radeon 8060S (cutscene benchmark, Series X profile, ray tracing on; details
-below):
+On the Radeon 8060S (details below):
 
-- PortWatch Lab settings (1440p rendered to a 4K output, FSR 4 Quality, no frame generation),
-  in the world: 20.7 fps average, 12.2 fps 1 % low.
-- 26.8 to 27.0 fps average with the title's own 30 fps cap; 31.0 fps uncapped (2026-12-06).
-- Uncapped, with 578 of the compute programs native: 32.1 fps, +3.5 % (3 alternating pairs).
-- `strix` preset (Series S profile): about 37.7 fps, measured before the cap was kept.
+- PortWatch Lab settings (rendered at 1440p, upscaled to 4K with FSR 4 Quality, ray tracing
+  on, no frame generation), in the game world: 20.7 fps average, 12.2 fps 1 % low. Upstream
+  VIctory xmem on the same PC and settings: 15.1 fps average, 8.6 fps 1 % low.
+- Opening cutscene: 26.8 to 27.0 fps with the game's own 30 fps cap, 31.0 fps without it.
+- The native programs add 3.5 % (32.1 fps without the cap; measured with 578 of them).
+- The `strix` preset (the Series S picture): about 37.7 fps, measured before the cap was kept.
 
 ## How it works
 
-The title is an Xbox Series GDK title: its executable, `game_scarlett_master.exe`, is
-built for "Scarlett", the Xbox Series X|S. VIctory loads that executable itself and
-answers the console-only system DLLs it imports with its own code: `xgameruntime.dll`
-(the XGameRuntime services), `xmem.dll` and `d3d12_xs.dll`, the console's Direct3D 12
-(D3D12.X), whose calls become ordinary D3D12 on the PC. Under Linux, Proton runs it and
-vkd3d-proton turns that D3D12 into Vulkan for RADV, Mesa's driver for AMD GPUs.
+The title is a GDK title built for the Xbox Series. VIctory loads its executable on a PC
+and stands in for the console-only system libraries it calls, including D3D12.X, the
+console's Direct3D 12, whose calls become ordinary D3D12. On Linux, Proton runs it and
+vkd3d-proton turns the D3D12 into Vulkan for RADV.
 
-The console's GPU is RDNA 2 (RDNA2, GFX10.3). Each shader container
-the title ships carries a DXIL part and, inside it, the shader already compiled to
-RDNA 2 machine code. That code reaches the PC's GPU the long way round: VIctory's shader
-translator turns the GFX10 code into DXIL, vkd3d-proton's dxil-spirv turns the DXIL into
-SPIR-V, and RADV recompiles that for the host GPU (`spirv_to_nir`, then its ACO compiler). The
-translation is faithful, but it comes out four to six times larger than the console's own
-code, and translated compute programs that spill over 1,000 scalar registers run a median 28 % slower
-than the console's own code ([docs/LEDGER.md](docs/LEDGER.md)).
+The title ships its shaders already compiled to RDNA 2 machine code. VIctory translates
+that code to DXIL, vkd3d-proton turns the DXIL into SPIR-V, and RADV compiles it again
+for the PC's GPU. The translation is faithful, but it comes out four to six times larger
+than the console's code, and translated compute programs that spill over 1,000 registers run
+a median 28 % slower ([docs/LEDGER.md](docs/LEDGER.md)).
 
-The native path skips that chain for compute. `tools/native/rdna3.py` rewrites a
-program's RDNA 2 instructions for RDNA 3.5 (gfx1151), `tools/native/resolve.py` makes it
-find the host's descriptors itself, and the patched RADV (`patches/mesa.patch`) loads the
-result in place of the translation, which still binds the program. Every native program
-is checked against its translation on the GPU, dispatch by dispatch
-(`VICTORY_NATIVE_CHECK`). The rewritten programs are made from each user's own copy of
-the game and never ship with Homecoming ([docs/NATIVE-CS.md](docs/NATIVE-CS.md)).
+The native path skips that chain for compute. It rewrites each program's RDNA 2
+instructions for RDNA 3.5 (gfx1151), points its resource lookups at the PC's descriptors,
+and the patched RADV loads the result in place of the translation. Each program is
+qualified only after its output matched the translation's word for word on the GPU, run
+by run (`VICTORY_NATIVE_CHECK`). Details: [docs/NATIVE-CS.md](docs/NATIVE-CS.md).
 
-Tests: the workspace has over 1,200 unit tests (`cargo test`), the shader translator's
-among them; `cargo xtask policy` keeps anything from the game out of the repository; and
-`tools/native/test/run.sh` runs a console-style compute program through the rewriter and
-the patched RADV on the GPU (262,144 threads, 0 wrong).
+Tests: over 1,200 unit tests (`cargo test`), the shader translator's among them;
+`cargo xtask policy`, which keeps anything from the game out of the repository; and a GPU
+test that runs a console-style compute program through the rewriter and the patched RADV
+(262,144 threads, 0 wrong).
 
 ## Why RDNA 3.5
 
-Homecoming is about bringing that code home: running the console's own GPU
-code on the AMD GPUs that speak nearly the same language. The first target is
-RDNA 3.5 (the Ryzen AI APUs: Radeon 8060S/8050S "Strix Halo", 890M/880M "Strix
-Point", 860M/840M "Krackan Point"), where the game is limited by the GPU and
-every shader instruction counts.
+Homecoming is about bringing that code home: running the console's own GPU code on the
+AMD GPUs that speak nearly the same language. The first target is RDNA 3.5, the Ryzen AI
+APUs (Radeon 8060S/8050S "Strix Halo", 890M/880M "Strix Point", 860M/840M "Krackan
+Point"), where the game is GPU-bound and every shader instruction counts.
 
-This repository contains source code only. Use only a lawfully obtained copy of
-the game; the project does not help obtain it and does not support unlawfully
-obtained copies.
+This repository contains source code only. Use only a lawfully obtained copy of the game;
+the project does not help obtain it and does not support unlawfully obtained copies.
 
 ## Where it stands
 
 | | |
 |---|---|
 | **Runs the game** | Yes, as VIctory xmem does, on Linux with an AMD GPU. |
-| **Tuned for Ryzen AI Max (Strix Halo)** | `strix` and `strix-1440` presets, a fix for APUs with a small VRAM carve-out, and measurements of what helps on this hardware: [docs/STRIX-HALO.md](docs/STRIX-HALO.md). |
-| **Console compute code run natively** | Optional, recommended on RDNA 3.5 (`VICTORY_NATIVE_CS_DIR`): 651 of the title's compute programs run as the console's own code, rewritten for RDNA 3.5 from your game files and checked against the translation on the GPU, +3.5 % uncapped: [docs/NATIVE-CS.md](docs/NATIVE-CS.md). |
+| **Tuned for Ryzen AI Max (Strix Halo)** | `strix` and `strix-1440` presets, a RADV fix for APUs with a small VRAM carve-out, and measurements of what helps on this hardware: [docs/STRIX-HALO.md](docs/STRIX-HALO.md). |
+| **Console compute code run natively** | Optional, recommended on RDNA 3.5 (`VICTORY_NATIVE_CS_DIR`): 651 compute programs run as the console's own code, rewritten from your game files and checked against the translation on the GPU, +3.5 % uncapped: [docs/NATIVE-CS.md](docs/NATIVE-CS.md). |
 
 ## Performance on Ryzen AI Max+ 395 (Radeon 8060S)
 
