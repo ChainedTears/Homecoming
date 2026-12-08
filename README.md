@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.png" alt="Homecoming: console GPU code, back on native silicon. Linux, AMD, RDNA 3.5. 651 of 2,682 compute programs run native; the rest translated, as in VIctory xmem" width="100%">
+  <img src="docs/assets/banner.png" alt="Homecoming: console GPU code, back on native silicon. Linux, AMD, RDNA 3.5. 661 of 2,682 compute programs run native; the rest translated, as in VIctory xmem" width="100%">
 </p>
 
 # Homecoming
@@ -9,7 +9,7 @@
 
 **Homecoming runs an Xbox Series title on Linux with an AMD GPU, tuned for RDNA 3.5
 (Ryzen AI).** Its main idea: the console's GPU is RDNA 2, so part of the title's own GPU
-code can run natively instead of being translated. Today 651 of its 2,682 compute
+code can run natively instead of being translated. Today 661 of its 2,682 compute
 programs are rewritten for RDNA 3.5 and run as the console's own code; the rest are
 translated, as in VIctory xmem. As far as we know, no other build does this.
 
@@ -100,7 +100,7 @@ the project does not help obtain it and does not support unlawfully obtained cop
 |---|---|
 | **Runs the game** | Yes, as VIctory xmem does, on Linux with an AMD GPU. |
 | **Tuned for Ryzen AI Max (Strix Halo)** | `strix` and `strix-1440` presets, a RADV fix for APUs with a small VRAM carve-out, and measurements of what helps on this hardware: [docs/STRIX-HALO.md](docs/STRIX-HALO.md). |
-| **Console compute code run natively** | Optional, recommended on RDNA 3.5 (`VICTORY_NATIVE_CS_DIR`): 651 compute programs run as the console's own code, rewritten from your game files and checked against the translation on the GPU, +3.5 % uncapped: [docs/NATIVE-CS.md](docs/NATIVE-CS.md). |
+| **Console compute code run natively** | Optional, recommended on RDNA 3.5 (`VICTORY_NATIVE_CS_DIR`): 661 compute programs run as the console's own code, rewritten from your game files and checked against the translation on the GPU, +3.5 % uncapped: [docs/NATIVE-CS.md](docs/NATIVE-CS.md). |
 
 ## Performance on Ryzen AI Max+ 395 (Radeon 8060S)
 

@@ -76,6 +76,15 @@ def native_count():
         return 0
 
 
+def qualified_count():
+    """How many programs this version runs natively once they are made (config/native-cs-qualified.txt)."""
+    try:
+        with open(os.path.join(ROOT, "config", "native-cs-qualified.txt")) as f:
+            return sum(1 for l in f if l[:1] in "0123456789abcdef" and l.strip()) or 661
+    except OSError:
+        return 661
+
+
 def strip_on(r, c, share):
     h = hashlib.blake2b(f"{r},{c}".encode(), digest_size=2).digest()
     return int.from_bytes(h, "big") / 65535 < share
@@ -85,7 +94,7 @@ def draw_strip(area, cr, width, height):
     """The banner's strip: one tile a program, lit where it runs natively (a fixed pattern)."""
     rows, size, gap = 6, 12.0, 4.0
     cols = max(1, int((width + gap) // (size + gap)))
-    share = (native_count() or 651) / 2682
+    share = (native_count() or qualified_count()) / 2682
     for r in range(rows):
         for c in range(cols):
             cr.set_source_rgb(*(ORANGE if strip_on(r, c, share) else TILE))
@@ -142,7 +151,7 @@ class Strip(Gtk.DrawingArea):
 
     def __init__(self):
         super().__init__(content_height=6 * 16, hexpand=True)
-        self.boot, self.glint, self.share = 1.0, -1.0, 651 / 2682
+        self.boot, self.glint, self.share = 1.0, -1.0, qualified_count() / 2682
         self.set_draw_func(self.draw)
         GLib.timeout_add(6500, self.start_glint)
 
@@ -469,11 +478,11 @@ class Window(Gtk.ApplicationWindow):
         (self.t_native.value.add_css_class if n else self.t_native.value.remove_css_class)("hi")
         self.t_output.value.set_label(values.get("VICTORY_OUTPUT") or "default")
         self.strip_left.set_markup(
-            f"<span foreground='#ff6b48' weight='bold'>{n or 651}</span> of 2,682 compute programs "
+            f"<span foreground='#ff6b48' weight='bold'>{n or qualified_count()}</span> of 2,682 compute programs "
             f"{'run native' if n else 'can run native · TOOLS'}")
         self.rail_version.set_label(cli.version().replace("source checkout", "checkout").split(" (")[0])
         self.rail_native.set_markup(f"<span foreground='#ff6b48'>■</span> {n or 0} native")
-        self.strip.share = (n or 651) / 2682
+        self.strip.share = (n or qualified_count()) / 2682
         self.strip.queue_draw()
 
     def count_up(self, widget, target, fmt, seconds=0.8):
