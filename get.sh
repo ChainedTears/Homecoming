@@ -174,6 +174,23 @@ if [ -f "$dir/tools/launcher/homecoming_gui.py" ] &&
   fi
 fi
 
+# --- Native programs: a release that qualifies more of them offers to make them again ---------
+if (( update )); then
+  native=$( (source "$dir/run.conf" >/dev/null 2>&1; printf '%s' "${VICTORY_NATIVE_CS_DIR:-}") )
+  if [ -n "$native" ] && [ "$native" != 0 ] && [ -f "$native/list.txt" ]; then
+    made=$(grep -c . "$native/list.txt" || true)
+    qualified=$(grep -c '^[0-9a-f]' "$dir/config/native-cs-qualified.txt" 2>/dev/null || echo 0)
+    if (( qualified > made )); then
+      echo
+      if ask "This release runs $((qualified - made)) more compute programs natively ($qualified in all). Make them now (a few minutes)?" y; then
+        (cd "$dir" && tools/native/make-programs.sh --out "$native" --no-conf) || say "Not made: 'homecoming native' makes them later."
+      else
+        say "Later: homecoming native"
+      fi
+    fi
+  fi
+fi
+
 # --- Shaders ---------------------------------------------------------------------------
 if (( ! update )) && grep -qs '^GAME=' "$dir/run.conf"; then
   echo
