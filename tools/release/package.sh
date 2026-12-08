@@ -61,7 +61,7 @@ SOURCE_PATTERNS=(
   install.sh setup.sh env.sh run.sh run.conf.default tools/homecoming
   'presets/*.conf'
   'tools/launcher/*.py' 'tools/launcher/*.css' 'tools/launcher/icons/*.png'
-  config/native-compute.txt config/native-cs-qualified.txt
+  config/native-compute.txt config/native-cs-qualified.txt config/native-cs-declared-threads.txt
   tools/native/make-programs.sh tools/native/resolve.py tools/native/rdna3.py tools/native/verify.py
   tools/play-wine.sh tools/mute.sh tools/bench-results.sh tools/session-fps.sh tools/backup-saves.sh tools/sdk.sh
   'docs/*.md'

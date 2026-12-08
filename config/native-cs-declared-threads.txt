@@ -1,0 +1,12 @@
+# Native compute programs that run with every thread-id component their console code declares
+# (COMPUTE_PGM_RSRC2.TIDIG_COMP_CNT) filled in by the hardware, as they were qualified
+# (docs/NATIVE-CS.md, 2026-12-07). The other qualified programs run with the components their
+# translation reads, as they were qualified; asking for more for all of them met GPU faults.
+07f451a14b13fecb
+0c028454b58543f0
+10efcf59eb60cca7
+3a56bc8c4389a473
+4e5d5eee2aaffd68
+51e19585b4753814
+731d3da2c35a9194
+ec68a4e805ecba26

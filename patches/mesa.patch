@@ -214,7 +214,7 @@ index e200bcb..f50274d 100644
     void (*ctx_destroy)(struct radeon_winsys_ctx *ctx);
  
 diff --git a/src/amd/vulkan/radv_shader.c b/src/amd/vulkan/radv_shader.c
-index a47775a..f8ee2d1 100644
+index a47775a..1bed0be 100644
 --- a/src/amd/vulkan/radv_shader.c
 +++ b/src/amd/vulkan/radv_shader.c
 @@ -472,6 +472,17 @@ ycbcr_conversion_lookup(const void *data, uint32_t set, uint32_t binding, uint32
@@ -455,7 +455,7 @@ index a47775a..f8ee2d1 100644
 +   config->wgp_mode = radv_should_use_wgp_mode(compiler_info->ac->gfx_level, MESA_SHADER_COMPUTE, &stage->info);
 +   config->mem_ordered = compiler_info->ac->gfx_level < GFX12;
 +   bin->base.info = stage->info;
-+   for (unsigned i = 0; i <= tid && i < 3; i++)
++   for (unsigned i = 0; (h.rsrc2 >> 31 & 1) && i <= tid && i < 3; i++)
 +      bin->base.info.cs.uses_thread_id[i] = true;
 +
 +   if (!radv_postprocess_binary_config(compiler_info, &bin->base, args)) {

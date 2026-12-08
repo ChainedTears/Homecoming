@@ -132,11 +132,22 @@ struct Meta {
     vgprs: u32,
     sgprs: u32,
     rsrc2: u32,
+    /// `threads declared`: RADV fills every thread-id component the console code declares, not
+    /// only those the translation reads (config/native-cs-declared-threads.txt).
+    declared_threads: bool,
     holes: Vec<(String, Vec<usize>)>,
 }
 
 fn read_meta(text: &str) -> Option<Meta> {
-    let mut m = Meta { sampler_tables: Vec::new(), wave64: false, vgprs: 0, sgprs: 0, rsrc2: 0, holes: Vec::new() };
+    let mut m = Meta {
+        sampler_tables: Vec::new(),
+        wave64: false,
+        vgprs: 0,
+        sgprs: 0,
+        rsrc2: 0,
+        declared_threads: false,
+        holes: Vec::new(),
+    };
     for line in text.lines() {
         let mut f = line.split_whitespace();
         match f.next()? {
@@ -144,6 +155,7 @@ fn read_meta(text: &str) -> Option<Meta> {
             "vgprs" => m.vgprs = f.next()?.parse().ok()?,
             "sgprs" => m.sgprs = f.next()?.parse().ok()?,
             "rsrc2" => m.rsrc2 = f.next()?.parse().ok()?,
+            "threads" => m.declared_threads = f.next()? == "declared",
             "sampler_tables" => m.sampler_tables = f.map(|x| x.parse().ok()).collect::<Option<Vec<u32>>>()?,
             "hole" => {
                 let name = f.next()?.to_owned();
@@ -302,7 +314,9 @@ fn make_stub(
         lds,
         0xC0,
         user_sgprs,
-        meta.rsrc2,
+        // Bit 31, which the console's register leaves unused: fill the thread-id components
+        // it declares (the RADV patch reads it).
+        meta.rsrc2 | u32::from(meta.declared_threads) << 31,
         u32::from(meta.wave64),
         code.len() as u32,
     ]

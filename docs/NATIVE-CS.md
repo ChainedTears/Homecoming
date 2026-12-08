@@ -616,9 +616,14 @@ Found later the same day:
   (`VICTORY_NATIVE_CHECK_DUMP=<folder>`) showed only row 0 of every 8x8 tile written. RADV's
   prologue unpacks Y and Z from v0, but the hardware fills them only as far as the host pipeline's
   `TIDIG_COMP_CNT` asks, and RADV derived that from the translation, which may read a flat index
-  instead. The RADV patch now asks for every component the console program declares.
-  `make-programs.sh` stops when the driver was built from an older `patches/mesa.patch`, since
-  `update.sh` does not rebuild it.
+  instead. The RADV patch asks for every component the console program declares, for the
+  programs listed in `config/native-cs-declared-threads.txt` only: their `.meta` says
+  `threads declared`, and xmem sets bit 31 of the header's `rsrc2` (unused by the console's
+  register). Asking for it for every program was tried first: 302 of the 651 qualified programs
+  declare more components than their translation reads, and with all of them given the rest,
+  2 of 7 runs met a GPU fault (SQC data, permission), against 0 of 26 before. Each program now
+  runs as it was qualified. `make-programs.sh` stops when the driver was built from an older
+  `patches/mesa.patch`, since `update.sh` does not rebuild it.
 - Left: 2f03a2df and df11dcd0 (a few hundred to 2,000 far words of millions, a second cause),
   39f0e9ae (declares X only: another cause), and the 3 with atomics the check cannot judge.
 

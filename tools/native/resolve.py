@@ -70,6 +70,14 @@ DEBUG_BEFORE = int(os.environ["NATIVE_DEBUG_BEFORE"], 16) if os.environ.get("NAT
 # listed offset at words 8 + 2k and 9 + 2k (up to 28 offsets).
 DEBUG_SLOTS = DEBUG_EACH is not None and os.environ.get("NATIVE_DEBUG_SLOTS") == "1"
 DEBUG_VGPR = None
+# The programs qualified with every thread-id component their console code declares filled in
+# (config/native-cs-declared-threads.txt): their .meta says `threads declared`, and xmem asks RADV
+# for them. The others run as they were qualified: with the components their translation reads.
+DECLARED_THREADS = set()
+_declared = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config",
+                         "native-cs-declared-threads.txt")
+if os.path.exists(_declared):
+    DECLARED_THREADS = {l.split()[0] for l in open(_declared) if l.strip() and not l.startswith("#")}
 RECORD_TAG = int.from_bytes(b"vVIE", "little")
 PLACES_INSIDE = ((1 << 22) * 16 - 1) & ~15
 SLOT_MASK = (1 << 20) - 1
@@ -581,6 +589,8 @@ def one(p, outdir, census, census_path):
         m.write(f"sampler_tables {' '.join(map(str, p.get('sampler_tables', [])))}\n")
         for name, at in holes.items():
             m.write(f"hole {name} {' '.join(map(str, at))}\n")
+        if p["hash"] in DECLARED_THREADS:
+            m.write("threads declared\n")
     print(f"{p['hash']}: {len(replace)} descriptor loads resolved, {len(code)} bytes, "
           f"SGPRs {sgprs}, VGPRs {meta['vgprs']}, tables {tables}, "
           f"holes {sum(len(v) for v in holes.values())}")
